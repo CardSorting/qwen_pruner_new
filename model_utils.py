@@ -130,54 +130,98 @@ class ModelLoader(LoggerMixin):
             from diffusers import StableDiffusionPipeline, DiffusionPipeline
             self.log_debug("Attempting to load with diffusers library...")
             
-            # Try loading as a diffusion pipeline
-            pipeline = DiffusionPipeline.from_pretrained(
-                model_path,
-                torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                local_files_only=kwargs.get('local_files_only', True),
-                use_safetensors=kwargs.get('use_safetensors', True)
-            )
-            # Extract the model from the pipeline
-            model = pipeline.unet if hasattr(pipeline, 'unet') else pipeline
-            self.log_info("Loaded model using diffusers library")
-            return model
+            # Check if this is a diffusion model by looking for model_index.json
+            model_index_path = os.path.join(model_path, "model_index.json")
+            if os.path.exists(model_index_path):
+                self.log_debug("Found model_index.json, this appears to be a diffusion model")
+                
+                # Try loading as a diffusion pipeline
+                pipeline = DiffusionPipeline.from_pretrained(
+                    model_path,
+                    torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                    local_files_only=kwargs.get('local_files_only', True),
+                    use_safetensors=kwargs.get('use_safetensors', True)
+                )
+                
+                # For Qwen-Image, we want to work with the transformer component
+                if hasattr(pipeline, 'transformer'):
+                    model = pipeline.transformer
+                    self.log_info("Loaded Qwen-Image transformer using diffusers library")
+                    return model
+                elif hasattr(pipeline, 'unet'):
+                    model = pipeline.unet
+                    self.log_info("Loaded UNet using diffusers library")
+                    return model
+                else:
+                    # Return the entire pipeline as a model
+                    self.log_info("Loaded diffusion pipeline using diffusers library")
+                    return pipeline
+            else:
+                self.log_debug("No model_index.json found, skipping diffusers loading")
         except ImportError:
             self.log_debug("Diffusers library not available")
         except Exception as e:
             self.log_debug(f"Diffusers loading failed: {e}")
         
-        # Method 5: Try loading with safetensors (if available)
+        # Method 5: Try loading individual components from diffusion model
+        try:
+            self.log_debug("Attempting to load individual components from diffusion model...")
+            
+            # Check for component directories
+            component_dirs = ['transformer', 'text_encoder', 'vae', 'unet']
+            for component_dir in component_dirs:
+                component_path = os.path.join(model_path, component_dir)
+                if os.path.exists(component_path):
+                    self.log_debug(f"Found {component_dir} component directory")
+                    
+                    # Try loading the component with transformers
+                    try:
+                        from transformers import AutoModel
+                        component_model = AutoModel.from_pretrained(
+                            component_path,
+                            torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                            local_files_only=kwargs.get('local_files_only', True)
+                        )
+                        self.log_info(f"Loaded {component_dir} component using transformers")
+                        return component_model
+                    except Exception as e:
+                        self.log_debug(f"Failed to load {component_dir} with transformers: {e}")
+            
+            self.log_debug("No individual components could be loaded")
+        except Exception as e:
+            self.log_debug(f"Individual component loading failed: {e}")
+        
+        # Method 6: Try loading with safetensors (if available)
         try:
             from safetensors.torch import load_file
             self.log_debug("Attempting to load with safetensors...")
             
-            # Look for safetensors files
-            safetensors_files = [f for f in os.listdir(model_path) 
-                               if f.endswith('.safetensors')]
-            
-            if safetensors_files:
-                # Load the first safetensors file
-                safetensors_file = os.path.join(model_path, safetensors_files[0])
-                state_dict = load_file(safetensors_file)
-                
-                # Create a dummy model structure (this is a fallback)
-                class DummyModel(nn.Module):
-                    def __init__(self, state_dict):
-                        super().__init__()
-                        self.state_dict = state_dict
-                        # Create parameters from state dict
-                        for name, tensor in state_dict.items():
-                            self.register_parameter(name.replace('.', '_'), nn.Parameter(tensor))
-                
-                model = DummyModel(state_dict)
-                self.log_info(f"Loaded model using safetensors: {safetensors_file}")
-                return model
+            # Look for safetensors files in subdirectories
+            for root, dirs, files in os.walk(model_path):
+                safetensors_files = [f for f in files if f.endswith('.safetensors')]
+                if safetensors_files:
+                    # Load the first safetensors file
+                    safetensors_file = os.path.join(root, safetensors_files[0])
+                    state_dict = load_file(safetensors_file)
+                    
+                    # Create a dummy model structure (this is a fallback)
+                    class DummyModel(nn.Module):
+                        def __init__(self, state_dict):
+                            super().__init__()
+                            self.state_dict = state_dict
+                            # Create parameters from state dict
+                            for name, tensor in state_dict.items():
+                                self.register_parameter(name.replace('.', '_'), nn.Parameter(tensor))
+                    
+                    model = DummyModel(state_dict)
+                    self.log_info(f"Loaded model using safetensors: {safetensors_file}")
+                    return model
         except ImportError:
             self.log_debug("Safetensors library not available")
         except Exception as e:
             self.log_debug(f"Safetensors loading failed: {e}")
         
-        # Method 6: Create a dummy model for testing (fallback)
+        # Method 7: Create a dummy model for testing (fallback)
         try:
             self.log_debug("Creating dummy model for testing...")
             model = self._create_dummy_model()
