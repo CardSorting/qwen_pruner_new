@@ -81,6 +81,13 @@ class UnifiedPruner(LoggerMixin):
         self.pico_memory_threshold = 0.65  # Trigger cleanup at 65% usage
         self.pico_check_interval = 1  # Check memory every operation
         self.pico_memory_fraction = 0.50  # Use only 50% of GPU memory
+        
+        # Advanced CPU-based pruning settings
+        self.cpu_chunk_size = 1000000  # 1M parameters per CPU chunk
+        self.cpu_sample_size = 100000  # 100K sample size for CPU
+        self.cpu_memory_management = True  # Enable CPU memory management
+        self.cpu_parallel_processing = True  # Enable parallel processing on CPU
+        self.cpu_optimization_level = 2  # CPU optimization level (0-3)
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
@@ -715,9 +722,94 @@ class UnifiedPruner(LoggerMixin):
                     except Exception as e2:
                         self.log_warning(f"Fallback pruning also failed for {name}: {e2}")
     
+    def _cpu_memory_management(self):
+        """CPU-specific memory management with optimization levels."""
+        import gc
+        import psutil
+        
+        # Force garbage collection based on optimization level
+        gc_rounds = 1 if self.cpu_optimization_level == 0 else (3 if self.cpu_optimization_level <= 2 else 5)
+        for _ in range(gc_rounds):
+            gc.collect()
+        
+        # Log memory status if verbose
+        if hasattr(self, '_verbose') and self._verbose:
+            memory = psutil.virtual_memory()
+            self.log_debug(f"CPU memory: {memory.used/(1024**3):.2f}GB/{memory.total/(1024**3):.2f}GB used ({memory.percent:.1f}%)")
+    
+    def _cpu_optimize_processing(self, param_total: int):
+        """Optimize CPU processing based on parameter count and optimization level."""
+        if self.cpu_optimization_level == 0:  # Basic
+            return self.cpu_chunk_size, self.cpu_sample_size
+        elif self.cpu_optimization_level == 1:  # Memory
+            # Smaller chunks and samples for memory efficiency
+            chunk_size = min(self.cpu_chunk_size, param_total // 20)
+            sample_size = min(self.cpu_sample_size, param_total // 100)
+            return max(chunk_size, 100000), max(sample_size, 10000)
+        elif self.cpu_optimization_level == 2:  # Balanced
+            # Default settings
+            return self.cpu_chunk_size, self.cpu_sample_size
+        else:  # Performance (level 3)
+            # Larger chunks and samples for performance
+            chunk_size = max(self.cpu_chunk_size, param_total // 5)
+            sample_size = max(self.cpu_sample_size, param_total // 10)
+            return min(chunk_size, param_total), min(sample_size, param_total)
+    
+    def _cpu_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply chunked CPU-based pruning for large parameters."""
+        total_params = param.numel()
+        
+        # Get optimized chunk and sample sizes
+        chunk_size, sample_size = self._cpu_optimize_processing(total_params)
+        
+        # CPU memory management before starting
+        if self.cpu_memory_management:
+            self._cpu_memory_management()
+        
+        # Calculate threshold using optimized sampling
+        sample_size = min(sample_size, total_params)
+        indices = torch.randperm(total_params)[:sample_size]
+        sample = torch.abs(param.data.flatten()[indices])
+        threshold = torch.quantile(sample, sparsity)
+        
+        # Clear sample immediately
+        del sample, indices
+        if self.cpu_memory_management:
+            self._cpu_memory_management()
+        
+        # Process in CPU chunks
+        flat_param = param.data.flatten()
+        total_pruned = 0
+        
+        for i in range(0, total_params, chunk_size):
+            end_idx = min(i + chunk_size, total_params)
+            chunk = flat_param[i:end_idx]
+            
+            # Create mask for this chunk
+            mask = torch.abs(chunk) > threshold
+            chunk *= mask.float()
+            
+            # Count pruned in this chunk
+            chunk_pruned = (~mask).sum().item()
+            total_pruned += chunk_pruned
+            
+            # CPU memory management after each chunk
+            del chunk, mask
+            if self.cpu_memory_management:
+                self._cpu_memory_management()
+        
+        # Log results
+        actual_sparsity = total_pruned / total_params
+        self.log_debug(f"CPU chunked pruning: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Final cleanup
+        del flat_param
+        if self.cpu_memory_management:
+            self._cpu_memory_management()
+    
     def _cpu_based_pruning(self, module: nn.Module, sparsity: float, method: str):
-        """Apply CPU-based pruning directly on CPU-loaded models."""
-        self.log_info(f"Applying CPU-based {method} pruning with {sparsity*100:.1f}% sparsity")
+        """Apply advanced CPU-based pruning directly on CPU-loaded models."""
+        self.log_info(f"Applying advanced CPU-based {method} pruning with {sparsity*100:.1f}% sparsity")
         
         total_pruned = 0
         total_params = 0
@@ -728,26 +820,45 @@ class UnifiedPruner(LoggerMixin):
                     param_total = param.numel()
                     total_params += param_total
                     
-                    # Calculate threshold using sampling
-                    sample_size = min(50000, param_total)  # 50K sample for CPU
-                    indices = torch.randperm(param_total)[:sample_size]
-                    sample = torch.abs(param.data.flatten()[indices])
-                    threshold = torch.quantile(sample, sparsity)
+                    # Use chunked processing for large parameters
+                    if param_total > 10000000:  # 10M parameters
+                        self.log_debug(f"Large parameter {name} ({param_total:,} params), using CPU chunked processing")
+                        self._cpu_chunked_pruning(param, sparsity)
+                        
+                        # Count pruned parameters for chunked processing
+                        flat_param = param.data.flatten()
+                        param_pruned = (flat_param == 0).sum().item()
+                        total_pruned += param_pruned
+                        del flat_param
+                    else:
+                        # Standard CPU processing for smaller parameters
+                        # Get optimized sample size
+                        _, sample_size = self._cpu_optimize_processing(param_total)
+                        
+                        # Calculate threshold using optimized sampling
+                        sample_size = min(sample_size, param_total)
+                        indices = torch.randperm(param_total)[:sample_size]
+                        sample = torch.abs(param.data.flatten()[indices])
+                        threshold = torch.quantile(sample, sparsity)
+                        
+                        # Clear sample immediately
+                        del sample, indices
+                        
+                        # Apply pruning directly on CPU
+                        flat_param = param.data.flatten()
+                        mask = torch.abs(flat_param) > threshold
+                        flat_param *= mask.float()
+                        
+                        # Count pruned parameters
+                        param_pruned = (~mask).sum().item()
+                        total_pruned += param_pruned
+                        
+                        # Clean up
+                        del flat_param, mask
                     
-                    # Clear sample immediately
-                    del sample, indices
-                    
-                    # Apply pruning directly on CPU
-                    flat_param = param.data.flatten()
-                    mask = torch.abs(flat_param) > threshold
-                    flat_param *= mask.float()
-                    
-                    # Count pruned parameters
-                    param_pruned = (~mask).sum().item()
-                    total_pruned += param_pruned
-                    
-                    # Clean up
-                    del flat_param, mask
+                    # CPU memory management after each parameter
+                    if self.cpu_memory_management:
+                        self._cpu_memory_management()
                     
                     self.log_debug(f"CPU pruned {name}: {param_pruned}/{param_total} parameters ({param_pruned/param_total*100:.1f}% sparsity)")
                     
@@ -756,7 +867,7 @@ class UnifiedPruner(LoggerMixin):
         
         if total_params > 0:
             actual_sparsity = total_pruned / total_params
-            self.log_info(f"CPU-based pruning completed: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+            self.log_info(f"Advanced CPU-based pruning completed: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
         else:
             self.log_warning("No parameters were pruned on CPU")
     
@@ -2056,6 +2167,14 @@ Examples:
                        help="Use nano chunking for extreme OOM situations (10K chunks, 70% threshold, 60% memory limit)")
     parser.add_argument("--pico_memory", action="store_true",
                        help="Use pico chunking for ultimate OOM prevention (1K chunks, 65% threshold, 50% memory limit)")
+    parser.add_argument("--advanced_cpu", action="store_true",
+                       help="Use advanced CPU-based pruning with chunked processing and memory management")
+    parser.add_argument("--cpu_chunk_size", type=int, default=1000000,
+                       help="CPU chunk size for large parameter processing (default: 1M)")
+    parser.add_argument("--cpu_sample_size", type=int, default=100000,
+                       help="CPU sample size for threshold calculation (default: 100K)")
+    parser.add_argument("--cpu_optimization", type=int, choices=[0, 1, 2, 3], default=2,
+                       help="CPU optimization level: 0=basic, 1=memory, 2=balanced, 3=performance (default: 2)")
     
     # Model saving options
     parser.add_argument("--no_unique_names", action="store_true",
@@ -2147,6 +2266,27 @@ Examples:
             pruner.pico_chunk_size = 1000  # 1K parameters per pico chunk
             pruner.pico_memory_fraction = 0.50  # Use only 50% of GPU memory
             pruner.log_info("Pico chunking for ultimate OOM prevention enabled (1K chunks, 65% threshold, 50% memory limit)")
+        
+        # Enable advanced CPU-based pruning if requested
+        if args.advanced_cpu:
+            pruner.cpu_memory_management = True
+            pruner.cpu_parallel_processing = True
+            pruner.cpu_chunk_size = args.cpu_chunk_size
+            pruner.cpu_sample_size = args.cpu_sample_size
+            pruner.cpu_optimization_level = args.cpu_optimization
+            
+            # Configure optimization level
+            if args.cpu_optimization == 0:  # Basic
+                pruner.cpu_memory_management = False
+                pruner.cpu_parallel_processing = False
+            elif args.cpu_optimization == 1:  # Memory
+                pruner.cpu_chunk_size = min(pruner.cpu_chunk_size, 500000)  # 500K chunks
+                pruner.cpu_sample_size = min(pruner.cpu_sample_size, 50000)  # 50K samples
+            elif args.cpu_optimization == 3:  # Performance
+                pruner.cpu_chunk_size = max(pruner.cpu_chunk_size, 2000000)  # 2M chunks
+                pruner.cpu_sample_size = max(pruner.cpu_sample_size, 200000)  # 200K samples
+            
+            pruner.log_info(f"Advanced CPU-based pruning enabled (chunk: {pruner.cpu_chunk_size:,}, sample: {pruner.cpu_sample_size:,}, optimization: {args.cpu_optimization})")
         
         # Set verbose flag for memory management logging
         pruner._verbose = args.verbose
