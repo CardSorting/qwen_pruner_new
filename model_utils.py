@@ -534,9 +534,22 @@ class ModelSaver(LoggerMixin):
     
     def _save_model_files(self, model: torch.nn.Module, output_path: str, **kwargs):
         """Save model files using different methods."""
+        self.log_debug(f"Model type: {type(model).__name__}")
+        self.log_debug(f"Model has save_pretrained: {hasattr(model, 'save_pretrained')}")
+        
+        # Validate model before saving
+        try:
+            # Check if model has any problematic attributes
+            for name, attr in model.__dict__.items():
+                if isinstance(attr, dict) and callable(attr):
+                    self.log_warning(f"Model has callable dict attribute: {name}")
+        except Exception as e:
+            self.log_debug(f"Model validation warning: {e}")
+        
         # Method 1: Try saving with transformers library (if available)
         try:
             if hasattr(model, 'save_pretrained'):
+                self.log_debug("Attempting to save with transformers library")
                 model.save_pretrained(
                     output_path,
                     torch_dtype=kwargs.get('torch_dtype', torch.float32),
@@ -550,11 +563,32 @@ class ModelSaver(LoggerMixin):
         # Method 2: Save as PyTorch model
         try:
             model_path = os.path.join(output_path, "model.pt")
-            torch.save(model.state_dict(), model_path)
+            self.log_debug(f"Saving model to: {model_path}")
+            
+            # Ensure model is in eval mode and get state dict
+            model.eval()
+            self.log_debug("Model set to eval mode")
+            
+            state_dict = model.state_dict()
+            self.log_debug(f"State dict type: {type(state_dict)}")
+            self.log_debug(f"State dict keys count: {len(state_dict)}")
+            
+            torch.save(state_dict, model_path)
             self.log_info("Saved model using torch.save")
         except Exception as e:
             self.log_error(f"PyTorch saving failed: {e}")
-            raise
+            self.log_debug(f"Error type: {type(e)}")
+            self.log_debug(f"Error args: {e.args}")
+            
+            # Try alternative saving method
+            try:
+                self.log_debug("Attempting alternative saving method")
+                # Try saving the entire model instead of just state_dict
+                torch.save(model, model_path)
+                self.log_info("Saved model using alternative torch.save method")
+            except Exception as e2:
+                self.log_error(f"Alternative saving also failed: {e2}")
+                raise e  # Raise the original error
     
     def _save_config(self, config: PruningConfig, output_path: str):
         """Save pruning configuration."""
@@ -581,7 +615,14 @@ class ModelSaver(LoggerMixin):
         }
         
         if config is not None:
-            metadata['pruning_config'] = config.to_dict()
+            # Handle both PruningConfig objects and dictionaries
+            if hasattr(config, 'to_dict'):
+                metadata['pruning_config'] = config.to_dict()
+            elif isinstance(config, dict):
+                metadata['pruning_config'] = config
+            else:
+                self.log_warning(f"Unknown config type in metadata: {type(config)}")
+                metadata['pruning_config'] = str(config)
         
         metadata_path = os.path.join(output_path, "metadata.json")
         
