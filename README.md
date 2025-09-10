@@ -127,6 +127,16 @@ python unified_pruner.py --model_path /path/to/model --preset aggressive --force
 python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 3 --cpu_chunk_size 2000000 --cpu_sample_size 200000
 ```
 
+**Level 4 (High-Performance)**: Maximum performance for high-memory systems (200GB+ RAM)
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --high_performance_cpu
+```
+
+**Auto-Detection**: The system automatically detects high-memory systems and optimizes accordingly
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu
+```
+
 ## Memory Management Hierarchy
 
 ### GPU Memory Management Levels
@@ -149,6 +159,7 @@ python unified_pruner.py --model_path /path/to/model --preset aggressive --force
 | 1 (Memory) | 500K | 50K | 3 | Memory-constrained |
 | 2 (Balanced) | 1M | 100K | 3 | Default balanced |
 | 3 (Performance) | 2M | 200K | 5 | High-performance |
+| 4 (High-Performance) | 10M | 1M | 5 | High-memory systems (200GB+ RAM) |
 
 ## Pruning Strategies
 
@@ -386,6 +397,13 @@ The system provides detailed output including:
 - **Integrated Components**: Proper handling of text processing integrated into main transformer
 - **Component Mapping**: Smart mapping of traditional component names to Qwen-Image architecture
 - **Debug Output**: Enhanced debugging to show component detection process
+
+### High-Performance CPU Optimization (v2.2)
+- **Auto-Detection**: Automatic detection of high-memory systems (200GB+ RAM)
+- **Aggressive Chunking**: 10M parameter chunks for maximum throughput
+- **Reduced Overhead**: Less frequent memory checks for high-memory systems
+- **Smart Optimization**: Dynamic chunk sizing based on available memory
+- **Performance Levels**: 5 optimization levels from basic to high-performance
 
 ### Loading Methods Available
 1. **PyTorch Direct**: Direct loading of `.pt` files

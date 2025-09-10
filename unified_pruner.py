@@ -88,12 +88,54 @@ class UnifiedPruner(LoggerMixin):
         self.cpu_memory_management = True  # Enable CPU memory management
         self.cpu_parallel_processing = True  # Enable parallel processing on CPU
         self.cpu_optimization_level = 2  # CPU optimization level (0-3)
+        
+        # Auto-detect high-memory systems and optimize accordingly
+        self._auto_optimize_for_high_memory()
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
         # Cache
         self.analysis_cache = None
         self.original_metrics = None
+    
+    def _auto_optimize_for_high_memory(self):
+        """Auto-detect high-memory systems and optimize CPU settings accordingly."""
+        try:
+            import psutil
+            memory = psutil.virtual_memory()
+            total_gb = memory.total / (1024**3)
+            available_gb = memory.available / (1024**3)
+            
+            self.log_info(f"System memory: {total_gb:.1f}GB total, {available_gb:.1f}GB available")
+            
+            # Auto-optimize for high-memory systems
+            if total_gb >= 200:  # 200GB+ systems
+                self.log_info("High-memory system detected - enabling aggressive CPU optimization")
+                self.cpu_optimization_level = 4  # New high-performance level
+                self.cpu_chunk_size = 10000000  # 10M parameters per chunk
+                self.cpu_sample_size = 1000000  # 1M sample size
+                self.cpu_memory_management = True
+                self.cpu_parallel_processing = True
+                # Reduce memory check frequency for high-memory systems
+                self.memory_check_interval = 200  # Check memory every 200 operations instead of 50
+            elif total_gb >= 100:  # 100GB+ systems
+                self.log_info("Large-memory system detected - enabling performance CPU optimization")
+                self.cpu_optimization_level = 3  # Performance level
+                self.cpu_chunk_size = 5000000  # 5M parameters per chunk
+                self.cpu_sample_size = 500000  # 500K sample size
+            elif total_gb >= 64:  # 64GB+ systems
+                self.log_info("Medium-memory system detected - using balanced CPU optimization")
+                # Keep default settings (Level 2)
+            else:
+                self.log_info("Standard-memory system detected - using conservative CPU optimization")
+                self.cpu_optimization_level = 1  # Memory level
+                self.cpu_chunk_size = 500000  # 500K parameters per chunk
+                self.cpu_sample_size = 50000  # 50K sample size
+                
+        except ImportError:
+            self.log_warning("psutil not available - using default CPU optimization settings")
+        except Exception as e:
+            self.log_warning(f"Could not detect system memory: {e} - using default settings")
     
     def analyze_model(self, force_reanalysis: bool = False, use_dummy_model: bool = False) -> ModelAnalysis:
         """Analyze the model structure and importance metrics."""
@@ -760,10 +802,15 @@ class UnifiedPruner(LoggerMixin):
         elif self.cpu_optimization_level == 2:  # Balanced
             # Default settings
             return self.cpu_chunk_size, self.cpu_sample_size
-        else:  # Performance (level 3)
+        elif self.cpu_optimization_level == 3:  # Performance
             # Larger chunks and samples for performance
             chunk_size = max(self.cpu_chunk_size, param_total // 5)
             sample_size = max(self.cpu_sample_size, param_total // 10)
+            return min(chunk_size, param_total), min(sample_size, param_total)
+        else:  # High-Performance (level 4)
+            # Maximum chunks and samples for high-memory systems
+            chunk_size = max(self.cpu_chunk_size, param_total // 2)  # Use up to 50% of parameters per chunk
+            sample_size = max(self.cpu_sample_size, param_total // 5)  # Use up to 20% of parameters per sample
             return min(chunk_size, param_total), min(sample_size, param_total)
     
     def _cpu_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
@@ -2236,8 +2283,10 @@ Examples:
                        help="CPU chunk size for large parameter processing (default: 1M)")
     parser.add_argument("--cpu_sample_size", type=int, default=100000,
                        help="CPU sample size for threshold calculation (default: 100K)")
-    parser.add_argument("--cpu_optimization", type=int, choices=[0, 1, 2, 3], default=2,
-                       help="CPU optimization level: 0=basic, 1=memory, 2=balanced, 3=performance (default: 2)")
+    parser.add_argument("--cpu_optimization", type=int, choices=[0, 1, 2, 3, 4], default=2,
+                       help="CPU optimization level: 0=basic, 1=memory, 2=balanced, 3=performance, 4=high-performance (default: 2)")
+    parser.add_argument("--high_performance_cpu", action="store_true",
+                       help="Enable high-performance CPU mode for systems with 200GB+ RAM (auto-detects and optimizes)")
     
     # Model saving options
     parser.add_argument("--no_unique_names", action="store_true",
@@ -2331,25 +2380,35 @@ Examples:
             pruner.log_info("Pico chunking for ultimate OOM prevention enabled (1K chunks, 65% threshold, 50% memory limit)")
         
         # Enable advanced CPU-based pruning if requested
-        if args.advanced_cpu:
+        if args.advanced_cpu or args.high_performance_cpu:
             pruner.cpu_memory_management = True
             pruner.cpu_parallel_processing = True
             pruner.cpu_chunk_size = args.cpu_chunk_size
             pruner.cpu_sample_size = args.cpu_sample_size
             pruner.cpu_optimization_level = args.cpu_optimization
             
-            # Configure optimization level
-            if args.cpu_optimization == 0:  # Basic
-                pruner.cpu_memory_management = False
-                pruner.cpu_parallel_processing = False
-            elif args.cpu_optimization == 1:  # Memory
-                pruner.cpu_chunk_size = min(pruner.cpu_chunk_size, 500000)  # 500K chunks
-                pruner.cpu_sample_size = min(pruner.cpu_sample_size, 50000)  # 50K samples
-            elif args.cpu_optimization == 3:  # Performance
-                pruner.cpu_chunk_size = max(pruner.cpu_chunk_size, 2000000)  # 2M chunks
-                pruner.cpu_sample_size = max(pruner.cpu_sample_size, 200000)  # 200K samples
+            # Override with high-performance settings if requested
+            if args.high_performance_cpu:
+                pruner.log_info("High-performance CPU mode enabled - auto-optimizing for large memory systems")
+                pruner.cpu_optimization_level = 4
+                pruner.cpu_chunk_size = 10000000  # 10M chunks
+                pruner.cpu_sample_size = 1000000  # 1M samples
+            else:
+                # Configure optimization level
+                if args.cpu_optimization == 0:  # Basic
+                    pruner.cpu_memory_management = False
+                    pruner.cpu_parallel_processing = False
+                elif args.cpu_optimization == 1:  # Memory
+                    pruner.cpu_chunk_size = min(pruner.cpu_chunk_size, 500000)  # 500K chunks
+                    pruner.cpu_sample_size = min(pruner.cpu_sample_size, 50000)  # 50K samples
+                elif args.cpu_optimization == 3:  # Performance
+                    pruner.cpu_chunk_size = max(pruner.cpu_chunk_size, 2000000)  # 2M chunks
+                    pruner.cpu_sample_size = max(pruner.cpu_sample_size, 200000)  # 200K samples
+                elif args.cpu_optimization == 4:  # High-Performance
+                    pruner.cpu_chunk_size = max(pruner.cpu_chunk_size, 10000000)  # 10M chunks
+                    pruner.cpu_sample_size = max(pruner.cpu_sample_size, 1000000)  # 1M samples
             
-            pruner.log_info(f"Advanced CPU-based pruning enabled (chunk: {pruner.cpu_chunk_size:,}, sample: {pruner.cpu_sample_size:,}, optimization: {args.cpu_optimization})")
+            pruner.log_info(f"Advanced CPU-based pruning enabled (chunk: {pruner.cpu_chunk_size:,}, sample: {pruner.cpu_sample_size:,}, optimization: {pruner.cpu_optimization_level})")
         
         # Set verbose flag for memory management logging
         pruner._verbose = args.verbose
