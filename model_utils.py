@@ -148,9 +148,12 @@ class ModelLoader(LoggerMixin):
         # Method 1: Try loading as PyTorch model
         try:
             if os.path.isfile(model_path) and model_path.endswith('.pt'):
+                self.log_debug("Attempting torch.load for .pt file")
                 model = torch.load(model_path, map_location=self.device)
                 self.log_info("Loaded model using torch.load")
                 return model
+            else:
+                self.log_debug(f"Not a .pt file or not a file: {model_path}")
         except Exception as e:
             self.log_debug(f"torch.load failed: {e}")
         
@@ -188,6 +191,7 @@ class ModelLoader(LoggerMixin):
         try:
             from transformers import AutoModel, AutoConfig, AutoModelForCausalLM, AutoModelForVision2Seq
             self.log_debug("Attempting to load with transformers library...")
+            self.log_debug("Transformers library is available")
             
             # First check if there's a config file
             config_path = os.path.join(model_path, "config.json")
@@ -228,8 +232,8 @@ class ModelLoader(LoggerMixin):
                     except Exception as e:
                         self.log_debug(f"Failed to load with {model_class.__name__}: {e}")
                         continue
-        except ImportError:
-            self.log_debug("Transformers library not available")
+        except ImportError as e:
+            self.log_debug(f"Transformers library not available: {e}")
         except Exception as e:
             self.log_debug(f"Transformers loading failed: {e}")
         
@@ -247,6 +251,7 @@ class ModelLoader(LoggerMixin):
                 # Skip CPU device mapping for diffusers as it's not supported
                 if self.device.type == 'cpu':
                     self.log_debug("Skipping diffusers loading - CPU not supported by diffusers")
+                    self.log_debug("Continuing to other loading methods...")
                     # Don't return None here, continue to other methods
                     pass
                 else:
@@ -272,8 +277,8 @@ class ModelLoader(LoggerMixin):
                         return pipeline
             else:
                 self.log_debug("No model_index.json found, skipping diffusers loading")
-        except ImportError:
-            self.log_debug("Diffusers library not available")
+        except ImportError as e:
+            self.log_debug(f"Diffusers library not available: {e}")
         except Exception as e:
             self.log_debug(f"Diffusers loading failed: {e}")
         
@@ -367,8 +372,8 @@ class ModelLoader(LoggerMixin):
                     model = DummyModel(state_dict)
                     self.log_info(f"Loaded model using safetensors: {safetensors_file}")
                     return model
-        except ImportError:
-            self.log_debug("Safetensors library not available")
+        except ImportError as e:
+            self.log_debug(f"Safetensors library not available: {e}")
         except Exception as e:
             self.log_debug(f"Safetensors loading failed: {e}")
         
@@ -398,6 +403,7 @@ class ModelLoader(LoggerMixin):
             self.log_debug(f"Dummy model creation failed: {e}")
         
         self.log_debug("All loading methods failed")
+        self.log_debug("Attempted methods: torch.load, directory loading, transformers, diffusers, individual components, safetensors, PyTorch direct, dummy model")
         return None
     
     def _create_dummy_model(self) -> torch.nn.Module:
