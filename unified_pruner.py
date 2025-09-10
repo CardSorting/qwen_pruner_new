@@ -830,10 +830,11 @@ class UnifiedPruner(LoggerMixin):
             except:
                 pass
         
-        # 5. Log memory status
-        allocated = torch.cuda.memory_allocated() / (1024**3)
-        cached = torch.cuda.memory_reserved() / (1024**3)
-        self.log_debug(f"Memory after aggressive cleanup: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+        # 5. Log memory status (only in verbose mode)
+        if hasattr(self, '_verbose') and self._verbose:
+            allocated = torch.cuda.memory_allocated() / (1024**3)
+            cached = torch.cuda.memory_reserved() / (1024**3)
+            self.log_debug(f"Memory after aggressive cleanup: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
     
     def _check_memory_pressure(self):
         """Check if we're under memory pressure and take action."""
@@ -875,10 +876,11 @@ class UnifiedPruner(LoggerMixin):
         # 3. Reset memory stats
         torch.cuda.reset_peak_memory_stats()
         
-        # 4. Log final memory status
-        allocated = torch.cuda.memory_allocated() / (1024**3)
-        cached = torch.cuda.memory_reserved() / (1024**3)
-        self.log_info(f"Emergency cleanup complete: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+        # 4. Log final memory status (only in verbose mode)
+        if hasattr(self, '_verbose') and self._verbose:
+            allocated = torch.cuda.memory_allocated() / (1024**3)
+            cached = torch.cuda.memory_reserved() / (1024**3)
+            self.log_info(f"Emergency cleanup complete: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
     
     def _increment_operation_count(self):
         """Increment operation count and check memory if needed."""
@@ -916,11 +918,12 @@ class UnifiedPruner(LoggerMixin):
             except:
                 pass
         
-        # 5. Log detailed memory status
-        allocated = torch.cuda.memory_allocated() / (1024**3)
-        cached = torch.cuda.memory_reserved() / (1024**3)
-        total = torch.cuda.get_device_properties(0).total_memory / (1024**3)
-        self.log_debug(f"Extreme cleanup: {allocated:.2f}GB/{total:.2f}GB allocated, {cached:.2f}GB cached")
+        # 5. Log detailed memory status (only in verbose mode)
+        if hasattr(self, '_verbose') and self._verbose:
+            allocated = torch.cuda.memory_allocated() / (1024**3)
+            cached = torch.cuda.memory_reserved() / (1024**3)
+            total = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+            self.log_debug(f"Extreme cleanup: {allocated:.2f}GB/{total:.2f}GB allocated, {cached:.2f}GB cached")
     
     def _get_dynamic_chunk_size(self, total_params: int) -> int:
         """Dynamically calculate chunk size based on available memory."""
@@ -946,7 +949,9 @@ class UnifiedPruner(LoggerMixin):
         # Clamp between micro_chunk_size and 10M
         dynamic_chunk_size = max(self.micro_chunk_size, min(dynamic_chunk_size, 10000000))
         
-        self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
+        # Only log in verbose mode to reduce noise
+        if hasattr(self, '_verbose') and self._verbose:
+            self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
         return dynamic_chunk_size
     
     def _micro_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
@@ -1637,6 +1642,9 @@ Examples:
             pruner.memory_threshold = 0.85  # Trigger cleanup at 85% usage
             pruner.micro_chunk_size = 500000  # 500K parameters per micro-chunk
             pruner.log_info("Extreme memory management enabled (micro-chunking, 85% threshold)")
+        
+        # Set verbose flag for memory management logging
+        pruner._verbose = args.verbose
         
         if args.analyze_only:
             # Only analyze the model
