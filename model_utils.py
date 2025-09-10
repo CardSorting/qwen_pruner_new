@@ -322,10 +322,10 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Individual component loading failed: {e}")
         
-        # Method 4.6: Try loading the entire model directory with transformers (CPU-friendly)
+        # Method 4.6: Try loading the entire model directory with transformers (CPU-friendly) - PRIORITY
         try:
             from transformers import AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq
-            self.log_debug("Attempting to load entire model directory with transformers...")
+            self.log_debug("Attempting to load entire model directory with transformers (PRIORITY)...")
             
             # Try different model classes
             model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
@@ -347,10 +347,38 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Transformers directory loading failed: {e}")
         
-        # Method 4.7: Try loading with safetensors directly (CPU-friendly)
+        # Method 4.7: Try loading with safetensors directly (CPU-friendly) - FALLBACK
         try:
             from safetensors.torch import load_file
             self.log_debug("Attempting to load with safetensors directly...")
+            
+            # First try to load the main model directory with transformers
+            # This should be tried before individual safetensors files
+            try:
+                from transformers import AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq
+                self.log_debug("Attempting to load main model directory with transformers first...")
+                
+                model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
+                
+                for model_class in model_classes:
+                    try:
+                        model = model_class.from_pretrained(
+                            model_path,
+                            torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                            local_files_only=kwargs.get('local_files_only', True),
+                            use_safetensors=kwargs.get('use_safetensors', True),
+                            trust_remote_code=True  # Qwen models often need this
+                        )
+                        self.log_info(f"Loaded main model using {model_class.__name__} with trust_remote_code")
+                        return model
+                    except Exception as e:
+                        self.log_debug(f"Failed to load main model with {model_class.__name__}: {e}")
+                        continue
+            except Exception as e:
+                self.log_debug(f"Main model loading with transformers failed: {e}")
+            
+            # If main model loading fails, try individual safetensors files as fallback
+            self.log_debug("Main model loading failed, trying individual safetensors files...")
             
             # Look for safetensors files in the model directory
             for root, dirs, files in os.walk(model_path):
@@ -361,7 +389,7 @@ class ModelLoader(LoggerMixin):
                     state_dict = load_file(safetensors_file)
                     
                     # Create a dummy model structure (this is a fallback)
-                    class DummyModel(nn.Module):
+                    class DummyQwenImageModel(nn.Module):
                         def __init__(self, state_dict):
                             super().__init__()
                             self.state_dict = state_dict
@@ -369,7 +397,7 @@ class ModelLoader(LoggerMixin):
                             for name, tensor in state_dict.items():
                                 self.register_parameter(name.replace('.', '_'), nn.Parameter(tensor))
                     
-                    model = DummyModel(state_dict)
+                    model = DummyQwenImageModel(state_dict)
                     self.log_info(f"Loaded model using safetensors: {safetensors_file}")
                     return model
         except ImportError as e:
@@ -408,7 +436,7 @@ class ModelLoader(LoggerMixin):
     
     def _create_dummy_model(self) -> torch.nn.Module:
         """Create a dummy model for testing when real model can't be loaded."""
-        class DummyQwenModel(nn.Module):
+        class DummyQwenImageModel(nn.Module):
             def __init__(self):
                 super().__init__()
                 # Create a simple model structure similar to Qwen-Image
@@ -438,7 +466,7 @@ class ModelLoader(LoggerMixin):
             def forward(self, x):
                 return self.transformer(x)
         
-        return DummyQwenModel()
+        return DummyQwenImageModel()
     
     def validate_model(self, model: torch.nn.Module) -> Dict[str, Any]:
         """Validate the loaded model."""
