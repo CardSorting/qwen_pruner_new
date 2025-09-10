@@ -80,12 +80,20 @@ class UnifiedPruner(LoggerMixin):
         self.log_info("Starting unified model pruning...")
         
         try:
+            # Clear GPU cache before starting
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            
             # Load model
             if use_dummy_model:
                 self.log_info("Using dummy model for testing")
                 model = self.model_loader._create_dummy_model()
             else:
                 model = self.model_loader.load_model(self.model_path)
+            
+            # Clear cache after model loading
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             
             # Analyze if needed
             if self.analysis_cache is None:
@@ -214,7 +222,15 @@ class UnifiedPruner(LoggerMixin):
         self.log_info("Applying hybrid pruning...")
         
         try:
+            # Clear GPU cache before starting
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            
             pruned_model = copy.deepcopy(model)
+            
+            # Clear cache after deep copy
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             
             # Apply structured pruning first
             if (config.text_encoder_layers_to_remove or 
@@ -228,6 +244,10 @@ class UnifiedPruner(LoggerMixin):
                     self._remove_transformer_layers(pruned_model, config.transformer_layers_to_remove)
                 if config.attention_heads_to_remove:
                     self._remove_attention_heads(pruned_model, config.attention_heads_to_remove)
+            
+            # Clear cache between structured and unstructured pruning
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             
             # Apply unstructured pruning
             if (config.text_encoder_sparsity > 0 or 
@@ -249,8 +269,16 @@ class UnifiedPruner(LoggerMixin):
             else:
                 self.log_info("Architecture preservation disabled")
             
+            # Clear cache before computing metrics
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            
             # Compute metrics
             metrics = self._compute_pruning_metrics(model, pruned_model, config)
+            
+            # Final cache clear
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
             
             return PruningResult(
                 success=True,
@@ -612,6 +640,10 @@ class UnifiedPruner(LoggerMixin):
         for name, param in module.named_parameters():
             if param.dim() > 1:  # Only prune multi-dimensional parameters
                 try:
+                    # Clear GPU cache before processing large tensors
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    
                     # Calculate threshold using efficient method for large tensors
                     flat_param = param.data.flatten()
                     
@@ -623,6 +655,11 @@ class UnifiedPruner(LoggerMixin):
                         indices = torch.randperm(flat_param.numel())[:sample_size]
                         sample = torch.abs(flat_param[indices])
                         threshold = torch.quantile(sample, sparsity)
+                        
+                        # Clear sample from memory
+                        del sample, indices
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
                     else:
                         # Use full tensor for smaller tensors
                         threshold = torch.quantile(torch.abs(flat_param), sparsity)
@@ -638,6 +675,11 @@ class UnifiedPruner(LoggerMixin):
                     total_count = mask.numel()
                     actual_sparsity = pruned_count / total_count
                     self.log_debug(f"Pruned {pruned_count}/{total_count} parameters ({actual_sparsity*100:.1f}% sparsity)")
+                    
+                    # Clear intermediate tensors from memory
+                    del flat_param, mask
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
                     
                 except Exception as e:
                     self.log_warning(f"Failed to prune parameter {name}: {e}")
@@ -656,6 +698,10 @@ class UnifiedPruner(LoggerMixin):
         for name, param in module.named_parameters():
             if param.dim() > 1 and param.grad is not None:
                 try:
+                    # Clear GPU cache before processing
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    
                     # Use gradient magnitude as importance
                     importance = torch.abs(param.grad.data)
                     flat_importance = importance.flatten()
@@ -667,6 +713,11 @@ class UnifiedPruner(LoggerMixin):
                         indices = torch.randperm(flat_importance.numel())[:sample_size]
                         sample = flat_importance[indices]
                         threshold = torch.quantile(sample, sparsity)
+                        
+                        # Clear sample from memory
+                        del sample, indices
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
                     else:
                         threshold = torch.quantile(flat_importance, sparsity)
                     
@@ -675,6 +726,11 @@ class UnifiedPruner(LoggerMixin):
                     
                     # Apply mask
                     param.data *= mask.float()
+                    
+                    # Clear intermediate tensors
+                    del importance, flat_importance, mask
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
                     
                 except Exception as e:
                     self.log_warning(f"Failed to apply gradient-based pruning to {name}: {e}")
@@ -686,6 +742,10 @@ class UnifiedPruner(LoggerMixin):
         for name, param in module.named_parameters():
             if param.dim() > 1:
                 try:
+                    # Clear GPU cache before processing
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
+                    
                     # Use parameter magnitude as proxy for activation importance
                     importance = torch.abs(param.data)
                     flat_importance = importance.flatten()
@@ -697,6 +757,11 @@ class UnifiedPruner(LoggerMixin):
                         indices = torch.randperm(flat_importance.numel())[:sample_size]
                         sample = flat_importance[indices]
                         threshold = torch.quantile(sample, sparsity)
+                        
+                        # Clear sample from memory
+                        del sample, indices
+                        if torch.cuda.is_available():
+                            torch.cuda.empty_cache()
                     else:
                         threshold = torch.quantile(flat_importance, sparsity)
                     
@@ -705,6 +770,11 @@ class UnifiedPruner(LoggerMixin):
                     
                     # Apply mask
                     param.data *= mask.float()
+                    
+                    # Clear intermediate tensors
+                    del importance, flat_importance, mask
+                    if torch.cuda.is_available():
+                        torch.cuda.empty_cache()
                     
                 except Exception as e:
                     self.log_warning(f"Failed to apply activation-based pruning to {name}: {e}")

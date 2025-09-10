@@ -235,10 +235,8 @@ class ModelLoader(LoggerMixin):
         try:
             self.log_debug("Attempting to load individual components from diffusion model...")
             
-            # If we're on CPU and the main model loaded successfully, skip individual components
-            if self.device.type == 'cpu':
-                self.log_debug("Skipping individual component loading on CPU - main model already loaded")
-                return None
+            # Allow individual component loading on CPU for diffusion models
+            # This is needed when diffusers loading is skipped due to CPU not being supported
             
             # Check for component directories
             component_dirs = ['transformer', 'text_encoder', 'vae', 'unet']
@@ -256,18 +254,20 @@ class ModelLoader(LoggerMixin):
                             with open(config_path, 'r') as f:
                                 config = json.load(f)
                             model_type = config.get('model_type', '')
-                            if model_type and model_type not in ['qwen2_5_vl', 'qwen2_5_vl_text']:
+                            # Allow Qwen-Image related model types
+                            allowed_types = ['qwen2_5_vl', 'qwen2_5_vl_text', 'qwen2_5_visiontransformerpretrainedmodel', 'qwen2_5_vltextmodel']
+                            if model_type and model_type not in allowed_types:
                                 self.log_debug(f"Skipping {component_dir} - unrecognized model type: {model_type}")
                                 continue
                             elif not model_type:
-                                self.log_debug(f"Skipping {component_dir} - no model type specified in config")
-                                continue
+                                self.log_debug(f"No model type specified in config for {component_dir}, attempting to load anyway")
+                                # Don't skip, try to load anyway
                         except Exception:
                             self.log_debug(f"Could not read config for {component_dir}, skipping")
                             continue
                     else:
-                        self.log_debug(f"No config.json found for {component_dir}, skipping")
-                        continue
+                        self.log_debug(f"No config.json found for {component_dir}, attempting to load anyway")
+                        # Don't skip, try to load anyway
                     
                     # Try loading the component with transformers
                     try:
@@ -333,7 +333,25 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Safetensors loading failed: {e}")
         
-        # Method 7: Create a dummy model for testing (fallback)
+        # Method 7: Try loading as Qwen-Image model directly with transformers
+        try:
+            from transformers import AutoModel
+            self.log_debug("Attempting to load as Qwen-Image model with transformers...")
+            
+            # Try loading the entire model directory as a Qwen-Image model
+            model = AutoModel.from_pretrained(
+                model_path,
+                torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                local_files_only=kwargs.get('local_files_only', True),
+                use_safetensors=kwargs.get('use_safetensors', True),
+                trust_remote_code=True  # Qwen models often need this
+            )
+            self.log_info("Loaded Qwen-Image model using transformers with trust_remote_code")
+            return model
+        except Exception as e:
+            self.log_debug(f"Qwen-Image direct loading failed: {e}")
+        
+        # Method 8: Create a dummy model for testing (fallback)
         try:
             self.log_debug("Creating dummy model for testing...")
             model = self._create_dummy_model()
