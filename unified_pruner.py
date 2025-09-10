@@ -839,6 +839,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(sample_size, total_params)
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample immediately
@@ -911,6 +914,9 @@ class UnifiedPruner(LoggerMixin):
                         sample_size = min(sample_size, param_total)
                         indices = torch.randperm(param_total)[:sample_size]
                         sample = torch.abs(param.data.flatten()[indices])
+                        # Convert to float32 for quantile operation if needed
+                        if sample.dtype not in [torch.float32, torch.float64]:
+                            sample = sample.float()
                         threshold = torch.quantile(sample, sparsity)
                         
                         # Clear sample immediately
@@ -973,6 +979,9 @@ class UnifiedPruner(LoggerMixin):
                         sample_size = min(100000, flat_importance.numel())
                         indices = torch.randperm(flat_importance.numel())[:sample_size]
                         sample = flat_importance[indices]
+                        # Convert to float32 for quantile operation if needed
+                        if sample.dtype not in [torch.float32, torch.float64]:
+                            sample = sample.float()
                         threshold = torch.quantile(sample, sparsity)
                         
                         # Clear sample from memory
@@ -980,6 +989,9 @@ class UnifiedPruner(LoggerMixin):
                         if torch.cuda.is_available():
                             torch.cuda.empty_cache()
                     else:
+                        # Convert to float32 for quantile operation if needed
+                        if flat_importance.dtype not in [torch.float32, torch.float64]:
+                            flat_importance = flat_importance.float()
                         threshold = torch.quantile(flat_importance, sparsity)
                     
                     # Create mask
@@ -1026,6 +1038,9 @@ class UnifiedPruner(LoggerMixin):
                         sample_size = min(100000, flat_importance.numel())
                         indices = torch.randperm(flat_importance.numel())[:sample_size]
                         sample = flat_importance[indices]
+                        # Convert to float32 for quantile operation if needed
+                        if sample.dtype not in [torch.float32, torch.float64]:
+                            sample = sample.float()
                         threshold = torch.quantile(sample, sparsity)
                         
                         # Clear sample from memory
@@ -1033,6 +1048,9 @@ class UnifiedPruner(LoggerMixin):
                         if torch.cuda.is_available():
                             torch.cuda.empty_cache()
                     else:
+                        # Convert to float32 for quantile operation if needed
+                        if flat_importance.dtype not in [torch.float32, torch.float64]:
+                            flat_importance = flat_importance.float()
                         threshold = torch.quantile(flat_importance, sparsity)
                     
                     # Create mask
@@ -1059,6 +1077,10 @@ class UnifiedPruner(LoggerMixin):
         
         # Calculate threshold using efficient method
         flat_param = param.data.flatten()
+        
+        # Convert to float32 for quantile operation if needed
+        if flat_param.dtype not in [torch.float32, torch.float64]:
+            flat_param = flat_param.float()
         
         # For large tensors, use sampling to estimate threshold
         if flat_param.numel() > 1000000:  # 1M parameters
@@ -1387,6 +1409,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(5000, total_params)  # Reduced to 5k for speed
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample immediately
@@ -1441,6 +1466,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(10000, total_params)  # Reduced to 10k for speed
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample immediately
@@ -1495,6 +1523,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(25000, total_params)  # Reduced to 25k for speed
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample immediately
@@ -1601,6 +1632,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(50000, total_params)  # Reduced from 100k to 50k
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample immediately
@@ -1680,6 +1714,9 @@ class UnifiedPruner(LoggerMixin):
         sample_size = min(100000, total_params)
         indices = torch.randperm(total_params)[:sample_size]
         sample = torch.abs(param.data.flatten()[indices])
+        # Convert to float32 for quantile operation if needed
+        if sample.dtype not in [torch.float32, torch.float64]:
+            sample = sample.float()
         threshold = torch.quantile(sample, sparsity)
         
         # Clear sample
