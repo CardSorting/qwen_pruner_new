@@ -66,8 +66,8 @@ class ModelAnalyzer(LoggerMixin):
         """Analyze text encoder component."""
         self.log_debug("Analyzing text encoder...")
         
-        # Find text encoder in model
-        text_encoder = self._find_component(model, ['text_encoder', 'text_model', 'encoder'])
+        # Find text encoder in model (Qwen2_5_VL uses language_model)
+        text_encoder = self._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
         
         if text_encoder is None:
             self.log_warning("Text encoder not found in model")
@@ -99,8 +99,8 @@ class ModelAnalyzer(LoggerMixin):
         """Analyze transformer component."""
         self.log_debug("Analyzing transformer...")
         
-        # Find transformer in model
-        transformer = self._find_component(model, ['transformer', 'unet', 'diffusion_model'])
+        # Find transformer in model (Qwen2_5_VL uses visual)
+        transformer = self._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
         
         if transformer is None:
             self.log_warning("Transformer not found in model")

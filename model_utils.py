@@ -462,6 +462,19 @@ class ModelSaver(LoggerMixin):
         metadata_path = os.path.join(output_path, "metadata.json")
         
         try:
+            # Convert torch dtypes to strings for JSON serialization
+            def convert_dtypes(obj):
+                if isinstance(obj, torch.dtype):
+                    return str(obj)
+                elif isinstance(obj, dict):
+                    return {k: convert_dtypes(v) for k, v in obj.items()}
+                elif isinstance(obj, list):
+                    return [convert_dtypes(item) for item in obj]
+                else:
+                    return obj
+            
+            metadata = convert_dtypes(metadata)
+            
             with open(metadata_path, 'w') as f:
                 json.dump(metadata, f, indent=2)
             self.log_info("Saved model metadata")

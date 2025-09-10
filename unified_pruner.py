@@ -343,8 +343,8 @@ class UnifiedPruner(LoggerMixin):
         
         self.log_info(f"Removing text encoder layers: {layers_to_remove}")
         
-        # Find text encoder
-        text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder'])
+        # Find text encoder (Qwen2_5_VL uses language_model)
+        text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
         if text_encoder is None:
             self.log_warning("Text encoder not found, skipping layer removal")
             # Debug: show what components are available
@@ -375,8 +375,8 @@ class UnifiedPruner(LoggerMixin):
         
         self.log_info(f"Removing transformer layers: {layers_to_remove}")
         
-        # Find transformer
-        transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model'])
+        # Find transformer (Qwen2_5_VL uses visual)
+        transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
         if transformer is None:
             self.log_warning("Transformer not found, skipping layer removal")
             # Debug: show what components are available
@@ -590,8 +590,8 @@ class UnifiedPruner(LoggerMixin):
         """Prune a specific component of the model."""
         self.log_info(f"Pruning {component_name} with {sparsity*100:.1f}% sparsity using {method.value} method")
         
-        # Find the component
-        component = self._find_component(model, component_name)
+        # Find the component with proper name mapping
+        component = self._find_component_with_mapping(model, component_name)
         if component is None:
             self.log_warning(f"{component_name} not found, skipping pruning")
             return
@@ -795,6 +795,18 @@ class UnifiedPruner(LoggerMixin):
                 attention_modules.append(module)
         
         return attention_modules
+    
+    def _find_component_with_mapping(self, model: torch.nn.Module, component_name: str) -> Optional[torch.nn.Module]:
+        """Find component with proper name mapping for different model architectures."""
+        # Map component names to actual model component names
+        name_mapping = {
+            'text_encoder': ['text_encoder', 'text_model', 'encoder', 'language_model'],
+            'transformer': ['transformer', 'unet', 'diffusion_model', 'visual'],
+            'vae': ['vae', 'autoencoder']
+        }
+        
+        search_names = name_mapping.get(component_name, [component_name])
+        return self.analyzer._find_component(model, search_names)
     
     def _fallback_parameter_pruning(self, model: torch.nn.Module, config: Dict[int, List[int]]):
         """Fallback pruning method that prunes parameters directly when components aren't found."""
