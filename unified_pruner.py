@@ -55,12 +55,16 @@ class UnifiedPruner(LoggerMixin):
         self.analysis_cache = None
         self.original_metrics = None
     
-    def analyze_model(self, force_reanalysis: bool = False) -> ModelAnalysis:
+    def analyze_model(self, force_reanalysis: bool = False, use_dummy_model: bool = False) -> ModelAnalysis:
         """Analyze the model structure and importance metrics."""
         if self.analysis_cache is None or force_reanalysis:
             self.log_info("Analyzing model structure...")
             
-            model = self.model_loader.load_model(self.model_path)
+            if use_dummy_model:
+                self.log_info("Using dummy model for testing")
+                model = self.model_loader._create_dummy_model()
+            else:
+                model = self.model_loader.load_model(self.model_path)
             self.analysis_cache = self.analyzer.analyze(model)
             
             # Store original metrics
@@ -71,13 +75,17 @@ class UnifiedPruner(LoggerMixin):
         
         return self.analysis_cache
     
-    def prune_model(self, config: PruningConfig, output_path: Optional[str] = None) -> PruningResult:
+    def prune_model(self, config: PruningConfig, output_path: Optional[str] = None, use_dummy_model: bool = False) -> PruningResult:
         """Prune the model according to the given configuration."""
         self.log_info("Starting unified model pruning...")
         
         try:
             # Load model
-            model = self.model_loader.load_model(self.model_path)
+            if use_dummy_model:
+                self.log_info("Using dummy model for testing")
+                model = self.model_loader._create_dummy_model()
+            else:
+                model = self.model_loader.load_model(self.model_path)
             
             # Analyze if needed
             if self.analysis_cache is None:
@@ -1066,6 +1074,10 @@ Examples:
     parser.add_argument("--use_mixed_precision", action="store_true",
                        help="Enable mixed precision training/inference")
     
+    # Testing options
+    parser.add_argument("--use_dummy_model", action="store_true",
+                       help="Use dummy model for testing when real model can't be loaded")
+    
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
     
@@ -1096,7 +1108,7 @@ Examples:
         if args.analyze_only:
             # Only analyze the model
             print("Analyzing model structure...")
-            analysis = pruner.analyze_model()
+            analysis = pruner.analyze_model(use_dummy_model=args.use_dummy_model)
             pruner.print_analysis_results(analysis)
             return 0
         
@@ -1108,7 +1120,7 @@ Examples:
         
         # Perform pruning
         print("Starting unified model pruning...")
-        result = pruner.prune_model(config, args.output_path)
+        result = pruner.prune_model(config, args.output_path, use_dummy_model=args.use_dummy_model)
         
         # Print results
         pruner.print_pruning_results(result)
