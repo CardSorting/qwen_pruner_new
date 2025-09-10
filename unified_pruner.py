@@ -835,14 +835,39 @@ class UnifiedPruner(LoggerMixin):
         if self.cpu_memory_management:
             self._cpu_memory_management()
         
-        # Calculate threshold using optimized sampling
-        sample_size = min(sample_size, total_params)
-        indices = torch.randperm(total_params)[:sample_size]
+        # Calculate threshold using optimized sampling with size limits
+        max_sample_size = min(sample_size, total_params, 1000000)  # Cap at 1M for quantile
+        indices = torch.randperm(total_params)[:max_sample_size]
         sample = torch.abs(param.data.flatten()[indices])
         # Convert to float32 for quantile operation if needed
         if sample.dtype not in [torch.float32, torch.float64]:
             sample = sample.float()
-        threshold = torch.quantile(sample, sparsity)
+        
+        # Try quantile with error handling for very large tensors
+        try:
+            threshold = torch.quantile(sample, sparsity)
+        except RuntimeError as e:
+            if "input tensor is too large" in str(e):
+                # Use even smaller sample for very large tensors
+                self.log_debug(f"Quantile failed for large tensor in chunked pruning, using smaller sample")
+                smaller_sample_size = min(100000, total_params)  # Use 100K max
+                indices = torch.randperm(total_params)[:smaller_sample_size]
+                sample = torch.abs(param.data.flatten()[indices])
+                if sample.dtype not in [torch.float32, torch.float64]:
+                    sample = sample.float()
+                try:
+                    threshold = torch.quantile(sample, sparsity)
+                except RuntimeError as e2:
+                    if "input tensor is too large" in str(e2):
+                        # Use manual percentile calculation for extremely large tensors
+                        self.log_debug(f"Using manual percentile calculation for extremely large tensor in chunked pruning")
+                        sorted_sample = torch.sort(sample)[0]
+                        percentile_idx = int(sparsity * len(sorted_sample))
+                        threshold = sorted_sample[percentile_idx]
+                    else:
+                        raise e2
+            else:
+                raise e
         
         # Clear sample immediately
         del sample, indices
@@ -910,14 +935,39 @@ class UnifiedPruner(LoggerMixin):
                         # Get optimized sample size
                         _, sample_size = self._cpu_optimize_processing(param_total)
                         
-                        # Calculate threshold using optimized sampling
-                        sample_size = min(sample_size, param_total)
-                        indices = torch.randperm(param_total)[:sample_size]
+                        # Calculate threshold using optimized sampling with size limits
+                        max_sample_size = min(sample_size, param_total, 1000000)  # Cap at 1M for quantile
+                        indices = torch.randperm(param_total)[:max_sample_size]
                         sample = torch.abs(param.data.flatten()[indices])
                         # Convert to float32 for quantile operation if needed
                         if sample.dtype not in [torch.float32, torch.float64]:
                             sample = sample.float()
-                        threshold = torch.quantile(sample, sparsity)
+                        
+                        # Try quantile with error handling for very large tensors
+                        try:
+                            threshold = torch.quantile(sample, sparsity)
+                        except RuntimeError as e:
+                            if "input tensor is too large" in str(e):
+                                # Use even smaller sample for very large tensors
+                                self.log_debug(f"Quantile failed for large tensor, using smaller sample")
+                                smaller_sample_size = min(100000, param_total)  # Use 100K max
+                                indices = torch.randperm(param_total)[:smaller_sample_size]
+                                sample = torch.abs(param.data.flatten()[indices])
+                                if sample.dtype not in [torch.float32, torch.float64]:
+                                    sample = sample.float()
+                                try:
+                                    threshold = torch.quantile(sample, sparsity)
+                                except RuntimeError as e2:
+                                    if "input tensor is too large" in str(e2):
+                                        # Use manual percentile calculation for extremely large tensors
+                                        self.log_debug(f"Using manual percentile calculation for extremely large tensor")
+                                        sorted_sample = torch.sort(sample)[0]
+                                        percentile_idx = int(sparsity * len(sorted_sample))
+                                        threshold = sorted_sample[percentile_idx]
+                                    else:
+                                        raise e2
+                            else:
+                                raise e
                         
                         # Clear sample immediately
                         del sample, indices
