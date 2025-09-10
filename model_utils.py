@@ -60,20 +60,64 @@ class ModelLoader(LoggerMixin):
         
         return model
     
+    def _check_library(self, library_name: str) -> bool:
+        """Check if a library is available."""
+        try:
+            if library_name == 'transformers':
+                import transformers
+                return True
+            elif library_name == 'diffusers':
+                import diffusers
+                return True
+            elif library_name == 'safetensors':
+                import safetensors
+                return True
+            else:
+                return False
+        except ImportError:
+            return False
+    
     def load_model(self, model_path: str, **kwargs) -> torch.nn.Module:
         """Load a model from the specified path."""
         self.log_info(f"Loading model from: {model_path}")
+        self.log_info(f"Device: {self.device}")
         
         try:
             # Check if path exists
             if not os.path.exists(model_path):
                 raise FileNotFoundError(f"Model path does not exist: {model_path}")
             
+            # Log model path details for debugging
+            if os.path.isdir(model_path):
+                try:
+                    contents = os.listdir(model_path)
+                    self.log_info(f"Model directory contents: {contents}")
+                except Exception as e:
+                    self.log_warning(f"Could not list directory contents: {e}")
+            else:
+                self.log_info(f"Model file: {model_path}")
+            
             # Try different loading methods
             model = self._try_load_model(model_path, **kwargs)
             
             if model is None:
-                raise RuntimeError("Failed to load model with any method")
+                # Check if dummy model creation is requested
+                if kwargs.get('use_dummy_model', False):
+                    self.log_warning("All loading methods failed, creating dummy model for testing")
+                    model = self._create_dummy_model()
+                else:
+                    # Provide more detailed error information
+                    error_msg = f"Failed to load model with any method from: {model_path}"
+                    if os.path.isdir(model_path):
+                        try:
+                            contents = os.listdir(model_path)
+                            error_msg += f"\nDirectory contents: {contents}"
+                        except:
+                            pass
+                    error_msg += f"\nDevice: {self.device}"
+                    error_msg += f"\nAvailable libraries: transformers={self._check_library('transformers')}, diffusers={self._check_library('diffusers')}, safetensors={self._check_library('safetensors')}"
+                    error_msg += f"\nTip: Use --use_dummy_model to create a dummy model for testing"
+                    raise RuntimeError(error_msg)
             
             # Move to appropriate device with memory management
             try:
@@ -98,6 +142,8 @@ class ModelLoader(LoggerMixin):
     def _try_load_model(self, model_path: str, **kwargs) -> Optional[torch.nn.Module]:
         """Try different methods to load the model."""
         self.log_debug(f"Attempting to load model from: {model_path}")
+        self.log_debug(f"Device: {self.device}")
+        self.log_debug(f"Available libraries: transformers={self._check_library('transformers')}, diffusers={self._check_library('diffusers')}, safetensors={self._check_library('safetensors')}")
         
         # Method 1: Try loading as PyTorch model
         try:
@@ -201,28 +247,29 @@ class ModelLoader(LoggerMixin):
                 # Skip CPU device mapping for diffusers as it's not supported
                 if self.device.type == 'cpu':
                     self.log_debug("Skipping diffusers loading - CPU not supported by diffusers")
-                    return None
-                
-                pipeline = DiffusionPipeline.from_pretrained(
-                    model_path,
-                    torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                    local_files_only=kwargs.get('local_files_only', True),
-                    use_safetensors=kwargs.get('use_safetensors', True)
-                )
-                
-                # For Qwen-Image, we want to work with the transformer component
-                if hasattr(pipeline, 'transformer'):
-                    model = pipeline.transformer
-                    self.log_info("Loaded Qwen-Image transformer using diffusers library")
-                    return model
-                elif hasattr(pipeline, 'unet'):
-                    model = pipeline.unet
-                    self.log_info("Loaded UNet using diffusers library")
-                    return model
+                    # Don't return None here, continue to other methods
+                    pass
                 else:
-                    # Return the entire pipeline as a model
-                    self.log_info("Loaded diffusion pipeline using diffusers library")
-                    return pipeline
+                    pipeline = DiffusionPipeline.from_pretrained(
+                        model_path,
+                        torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                        local_files_only=kwargs.get('local_files_only', True),
+                        use_safetensors=kwargs.get('use_safetensors', True)
+                    )
+                    
+                    # For Qwen-Image, we want to work with the transformer component
+                    if hasattr(pipeline, 'transformer'):
+                        model = pipeline.transformer
+                        self.log_info("Loaded Qwen-Image transformer using diffusers library")
+                        return model
+                    elif hasattr(pipeline, 'unet'):
+                        model = pipeline.unet
+                        self.log_info("Loaded UNet using diffusers library")
+                        return model
+                    else:
+                        # Return the entire pipeline as a model
+                        self.log_info("Loaded diffusion pipeline using diffusers library")
+                        return pipeline
             else:
                 self.log_debug("No model_index.json found, skipping diffusers loading")
         except ImportError:
@@ -230,13 +277,9 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Diffusers loading failed: {e}")
         
-        # Method 5: Try loading individual components from diffusion model
-        # Skip this if we already have a working model loaded
+        # Method 4.5: Try loading individual components from diffusion model (CPU-friendly)
         try:
             self.log_debug("Attempting to load individual components from diffusion model...")
-            
-            # Allow individual component loading on CPU for diffusion models
-            # This is needed when diffusers loading is skipped due to CPU not being supported
             
             # Check for component directories
             component_dirs = ['transformer', 'text_encoder', 'vae', 'unet']
@@ -245,70 +288,66 @@ class ModelLoader(LoggerMixin):
                 if os.path.exists(component_path):
                     self.log_debug(f"Found {component_dir} component directory")
                     
-                    # Skip loading individual components if they're not recognized
-                    # This prevents the "Unrecognized model" error
-                    config_path = os.path.join(component_path, "config.json")
-                    if os.path.exists(config_path):
-                        try:
-                            import json
-                            with open(config_path, 'r') as f:
-                                config = json.load(f)
-                            model_type = config.get('model_type', '')
-                            # Allow Qwen-Image related model types
-                            allowed_types = ['qwen2_5_vl', 'qwen2_5_vl_text', 'qwen2_5_visiontransformerpretrainedmodel', 'qwen2_5_vltextmodel']
-                            if model_type and model_type not in allowed_types:
-                                self.log_debug(f"Skipping {component_dir} - unrecognized model type: {model_type}")
-                                continue
-                            elif not model_type:
-                                self.log_debug(f"No model type specified in config for {component_dir}, attempting to load anyway")
-                                # Don't skip, try to load anyway
-                        except Exception:
-                            self.log_debug(f"Could not read config for {component_dir}, skipping")
-                            continue
-                    else:
-                        self.log_debug(f"No config.json found for {component_dir}, attempting to load anyway")
-                        # Don't skip, try to load anyway
-                    
-                    # Try loading the component with transformers
+                    # Try loading the component with transformers (CPU-friendly)
                     try:
-                        from transformers import AutoModel
-                        component_model = AutoModel.from_pretrained(
-                            component_path,
-                            torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                            local_files_only=kwargs.get('local_files_only', True)
-                        )
-                        self.log_info(f"Loaded {component_dir} component using transformers")
-                        return component_model
+                        from transformers import AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq
+                        
+                        # Try different model classes
+                        model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
+                        
+                        for model_class in model_classes:
+                            try:
+                                component_model = model_class.from_pretrained(
+                                    component_path,
+                                    torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                                    local_files_only=kwargs.get('local_files_only', True),
+                                    trust_remote_code=True  # Qwen models often need this
+                                )
+                                self.log_info(f"Loaded {component_dir} component using {model_class.__name__}")
+                                return component_model
+                            except Exception as e:
+                                self.log_debug(f"Failed to load {component_dir} with {model_class.__name__}: {e}")
+                                continue
+                                
                     except Exception as e:
                         self.log_debug(f"Failed to load {component_dir} with transformers: {e}")
-                        # Try loading as a generic model if AutoModel fails
-                        try:
-                            from transformers import AutoModelForCausalLM, AutoModelForVision2Seq
-                            # Try different model types
-                            for model_class in [AutoModelForCausalLM, AutoModelForVision2Seq]:
-                                try:
-                                    component_model = model_class.from_pretrained(
-                                        component_path,
-                                        torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                                        local_files_only=kwargs.get('local_files_only', True)
-                                    )
-                                    self.log_info(f"Loaded {component_dir} component using {model_class.__name__}")
-                                    return component_model
-                                except Exception:
-                                    continue
-                        except Exception as e2:
-                            self.log_debug(f"Failed to load {component_dir} with alternative methods: {e2}")
+                        continue
             
             self.log_debug("No individual components could be loaded")
         except Exception as e:
             self.log_debug(f"Individual component loading failed: {e}")
         
-        # Method 6: Try loading with safetensors (if available)
+        # Method 4.6: Try loading the entire model directory with transformers (CPU-friendly)
+        try:
+            from transformers import AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq
+            self.log_debug("Attempting to load entire model directory with transformers...")
+            
+            # Try different model classes
+            model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
+            
+            for model_class in model_classes:
+                try:
+                    model = model_class.from_pretrained(
+                        model_path,
+                        torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                        local_files_only=kwargs.get('local_files_only', True),
+                        use_safetensors=kwargs.get('use_safetensors', True),
+                        trust_remote_code=True  # Qwen models often need this
+                    )
+                    self.log_info(f"Loaded model using {model_class.__name__} with trust_remote_code")
+                    return model
+                except Exception as e:
+                    self.log_debug(f"Failed to load with {model_class.__name__}: {e}")
+                    continue
+        except Exception as e:
+            self.log_debug(f"Transformers directory loading failed: {e}")
+        
+        # Method 4.7: Try loading with safetensors directly (CPU-friendly)
         try:
             from safetensors.torch import load_file
-            self.log_debug("Attempting to load with safetensors...")
+            self.log_debug("Attempting to load with safetensors directly...")
             
-            # Look for safetensors files in subdirectories
+            # Look for safetensors files in the model directory
             for root, dirs, files in os.walk(model_path):
                 safetensors_files = [f for f in files if f.endswith('.safetensors')]
                 if safetensors_files:
@@ -333,25 +372,23 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Safetensors loading failed: {e}")
         
-        # Method 7: Try loading as Qwen-Image model directly with transformers
+        # Method 4.8: Try loading PyTorch model files directly (CPU-friendly)
         try:
-            from transformers import AutoModel
-            self.log_debug("Attempting to load as Qwen-Image model with transformers...")
+            self.log_debug("Attempting to load PyTorch model files directly...")
             
-            # Try loading the entire model directory as a Qwen-Image model
-            model = AutoModel.from_pretrained(
-                model_path,
-                torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                local_files_only=kwargs.get('local_files_only', True),
-                use_safetensors=kwargs.get('use_safetensors', True),
-                trust_remote_code=True  # Qwen models often need this
-            )
-            self.log_info("Loaded Qwen-Image model using transformers with trust_remote_code")
-            return model
+            # Look for PyTorch model files
+            for root, dirs, files in os.walk(model_path):
+                pytorch_files = [f for f in files if f.endswith(('.pt', '.pth', '.bin'))]
+                if pytorch_files:
+                    # Load the first PyTorch file
+                    pytorch_file = os.path.join(root, pytorch_files[0])
+                    model = torch.load(pytorch_file, map_location='cpu')  # Force CPU loading
+                    self.log_info(f"Loaded model using torch.load: {pytorch_file}")
+                    return model
         except Exception as e:
-            self.log_debug(f"Qwen-Image direct loading failed: {e}")
+            self.log_debug(f"PyTorch direct loading failed: {e}")
         
-        # Method 8: Create a dummy model for testing (fallback)
+        # Method 4.9: Create a dummy model for testing (fallback)
         try:
             self.log_debug("Creating dummy model for testing...")
             model = self._create_dummy_model()

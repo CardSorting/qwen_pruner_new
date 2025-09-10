@@ -104,7 +104,7 @@ class UnifiedPruner(LoggerMixin):
                 self.log_info("Using dummy model for testing")
                 model = self.model_loader._create_dummy_model()
             else:
-                model = self.model_loader.load_model(self.model_path)
+                model = self.model_loader.load_model(self.model_path, use_dummy_model=use_dummy_model)
             self.analysis_cache = self.analyzer.analyze(model)
             
             # Store original metrics
@@ -128,7 +128,7 @@ class UnifiedPruner(LoggerMixin):
                 self.log_info("Using dummy model for testing")
                 model = self.model_loader._create_dummy_model()
             else:
-                model = self.model_loader.load_model(self.model_path)
+                model = self.model_loader.load_model(self.model_path, use_dummy_model=use_dummy_model)
             
             # Emergency memory cleanup after model loading
             self._emergency_memory_cleanup()
