@@ -182,6 +182,34 @@ class ModelAnalyzer(LoggerMixin):
                 self.log_debug(f"Found component by class name '{module_class}'")
                 return module
         
+        # Special handling for Qwen-Image models
+        if hasattr(model, 'language_model') and 'text_encoder' in possible_names:
+            self.log_debug(f"Found Qwen-Image language_model for text_encoder")
+            return getattr(model, 'language_model')
+        
+        if hasattr(model, 'visual') and 'transformer' in possible_names:
+            self.log_debug(f"Found Qwen-Image visual for transformer")
+            return getattr(model, 'visual')
+        
+        # Check if this is a diffusion pipeline with separate components
+        if hasattr(model, 'components'):
+            self.log_debug(f"Checking pipeline components for {possible_names}")
+            for name in possible_names:
+                if name in model.components:
+                    component = model.components[name]
+                    self.log_debug(f"Found component '{name}' in pipeline components")
+                    return component
+        
+        # Try to find components in model attributes
+        for attr_name in dir(model):
+            if not attr_name.startswith('_') and hasattr(model, attr_name):
+                attr_value = getattr(model, attr_name)
+                if hasattr(attr_value, 'parameters'):
+                    for name in possible_names:
+                        if name in attr_name.lower():
+                            self.log_debug(f"Found component '{attr_name}' for {name}")
+                            return attr_value
+        
         return None
     
     def _get_basic_model_info(self, model: torch.nn.Module, component_type: str) -> Dict[str, Any]:

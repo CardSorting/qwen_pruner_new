@@ -268,6 +268,10 @@ class UnifiedPruner(LoggerMixin):
         """Apply hybrid pruning (combines structured and unstructured)."""
         self.log_info("Applying hybrid pruning with ultra-aggressive memory management...")
         
+        # Log model type for debugging
+        model_type = type(model).__name__
+        self.log_debug(f"Model type: {model_type}")
+        
         try:
             # Ultra-aggressive memory management from the start
             self._ultra_aggressive_memory_management()
@@ -668,6 +672,13 @@ class UnifiedPruner(LoggerMixin):
         component = self._find_component_with_mapping(model, component_name)
         if component is None:
             self.log_warning(f"{component_name} not found, skipping pruning")
+            # Debug: Show available model attributes
+            self.log_debug("Available model attributes:")
+            for attr_name in dir(model):
+                if not attr_name.startswith('_') and hasattr(model, attr_name):
+                    attr_value = getattr(model, attr_name)
+                    if hasattr(attr_value, 'parameters'):  # It's a module
+                        self.log_debug(f"  {attr_name}: {type(attr_value).__name__}")
             return
         
         # Apply pruning method
@@ -1799,7 +1810,35 @@ class UnifiedPruner(LoggerMixin):
         }
         
         search_names = name_mapping.get(component_name, [component_name])
-        return self.analyzer._find_component(model, search_names)
+        component = self.analyzer._find_component(model, search_names)
+        
+        # If component not found, try direct attribute access for Qwen-Image models
+        if component is None:
+            if component_name == 'text_encoder' and hasattr(model, 'language_model'):
+                self.log_debug(f"Found component 'language_model' as direct attribute for text_encoder")
+                return getattr(model, 'language_model')
+            elif component_name == 'transformer' and hasattr(model, 'visual'):
+                self.log_debug(f"Found component 'visual' as direct attribute for transformer")
+                return getattr(model, 'visual')
+        
+        # If still not found, check if this is a diffusion pipeline with separate components
+        if component is None and hasattr(model, 'components'):
+            self.log_debug(f"Checking pipeline components for {component_name}")
+            if component_name in model.components:
+                component = model.components[component_name]
+                self.log_debug(f"Found component '{component_name}' in pipeline components")
+                return component
+        
+        # If still not found, try to find the component in the model's attributes
+        if component is None:
+            for attr_name in dir(model):
+                if not attr_name.startswith('_') and hasattr(model, attr_name):
+                    attr_value = getattr(model, attr_name)
+                    if hasattr(attr_value, 'parameters') and component_name in attr_name.lower():
+                        self.log_debug(f"Found component '{attr_name}' for {component_name}")
+                        return attr_value
+        
+        return component
     
     def _fallback_parameter_pruning(self, model: torch.nn.Module, config: Dict[int, List[int]]):
         """Fallback pruning method that prunes parameters directly when components aren't found."""
