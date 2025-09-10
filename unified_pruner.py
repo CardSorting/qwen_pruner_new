@@ -39,16 +39,16 @@ class UnifiedPruner(LoggerMixin):
     in a single, seamless pipeline.
     """
     
-    def __init__(self, model_path: str):
+    def __init__(self, model_path: str, force_cpu: bool = False):
         super().__init__()
         self.model_path = model_path
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        self.device = torch.device("cuda" if torch.cuda.is_available() and not force_cpu else "cpu")
         
         # Initialize components
         self.analyzer = ModelAnalyzer()
         self.quality_evaluator = QualityEvaluator()
         self.memory_utils = MemoryUtils()
-        self.model_loader = ModelLoader()
+        self.model_loader = ModelLoader(force_cpu=force_cpu)
         self.model_saver = ModelSaver()
         
         # Cache
@@ -1078,6 +1078,12 @@ Examples:
     parser.add_argument("--use_dummy_model", action="store_true",
                        help="Use dummy model for testing when real model can't be loaded")
     
+    # Memory management options
+    parser.add_argument("--force_cpu", action="store_true",
+                       help="Force CPU usage instead of GPU (useful when GPU memory is low)")
+    parser.add_argument("--clear_gpu_cache", action="store_true",
+                       help="Clear GPU cache before loading model")
+    
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
     
@@ -1102,8 +1108,13 @@ Examples:
     memory_utils.print_memory_usage("Initial")
     
     try:
+        # Clear GPU cache if requested
+        if args.clear_gpu_cache and torch.cuda.is_available():
+            torch.cuda.empty_cache()
+            print("GPU cache cleared")
+        
         # Initialize unified pruner
-        pruner = UnifiedPruner(args.model_path)
+        pruner = UnifiedPruner(args.model_path, force_cpu=args.force_cpu)
         
         if args.analyze_only:
             # Only analyze the model

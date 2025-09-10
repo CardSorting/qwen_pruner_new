@@ -17,9 +17,48 @@ from logger import LoggerMixin
 class ModelLoader(LoggerMixin):
     """Model loading utilities."""
     
-    def __init__(self):
+    def __init__(self, force_cpu: bool = False):
         super().__init__()
-        self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+        if force_cpu or not torch.cuda.is_available():
+            self.device = torch.device('cpu')
+            self.log_info("Using CPU device")
+        else:
+            self.device = torch.device('cuda')
+            self.log_info(f"Using CUDA device: {torch.cuda.get_device_name()}")
+            self._check_gpu_memory()
+    
+    def _check_gpu_memory(self):
+        """Check GPU memory availability and warn if low."""
+        if torch.cuda.is_available():
+            total_memory = torch.cuda.get_device_properties(0).total_memory
+            allocated_memory = torch.cuda.memory_allocated(0)
+            cached_memory = torch.cuda.memory_reserved(0)
+            free_memory = total_memory - allocated_memory
+            
+            total_gb = total_memory / (1024**3)
+            allocated_gb = allocated_memory / (1024**3)
+            free_gb = free_memory / (1024**3)
+            
+            self.log_info(f"GPU Memory: {allocated_gb:.2f}GB allocated, {free_gb:.2f}GB free, {total_gb:.2f}GB total")
+            
+            # Warn if less than 2GB free
+            if free_gb < 2.0:
+                self.log_warning(f"Low GPU memory: only {free_gb:.2f}GB free. Consider using --force_cpu or --use_dummy_model")
+    
+    def _move_to_device(self, model: torch.nn.Module) -> torch.nn.Module:
+        """Move model to device with memory management."""
+        # Clear GPU cache before moving model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        
+        # Move model to device
+        model = model.to(self.device)
+        
+        # Clear cache again after moving
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        
+        return model
     
     def load_model(self, model_path: str, **kwargs) -> torch.nn.Module:
         """Load a model from the specified path."""
@@ -36,8 +75,15 @@ class ModelLoader(LoggerMixin):
             if model is None:
                 raise RuntimeError("Failed to load model with any method")
             
-            # Move to appropriate device
-            model = model.to(self.device)
+            # Move to appropriate device with memory management
+            try:
+                model = self._move_to_device(model)
+            except torch.cuda.OutOfMemoryError as e:
+                self.log_error(f"CUDA out of memory: {e}")
+                self.log_info("Attempting to load model on CPU instead...")
+                self.device = torch.device('cpu')
+                model = self._move_to_device(model)
+                self.log_info("Model loaded on CPU due to GPU memory constraints")
             
             # Set to evaluation mode
             model.eval()
@@ -136,11 +182,14 @@ class ModelLoader(LoggerMixin):
                 self.log_debug("Found model_index.json, this appears to be a diffusion model")
                 
                 # Try loading as a diffusion pipeline
+                # Use CPU if GPU memory is low
+                device_map = "cpu" if self.device.type == 'cpu' else None
                 pipeline = DiffusionPipeline.from_pretrained(
                     model_path,
                     torch_dtype=kwargs.get('torch_dtype', torch.float32),
                     local_files_only=kwargs.get('local_files_only', True),
-                    use_safetensors=kwargs.get('use_safetensors', True)
+                    use_safetensors=kwargs.get('use_safetensors', True),
+                    device_map=device_map
                 )
                 
                 # For Qwen-Image, we want to work with the transformer component
