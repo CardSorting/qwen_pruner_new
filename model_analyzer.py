@@ -183,6 +183,26 @@ class ModelAnalyzer(LoggerMixin):
                 return module
         
         # Special handling for Qwen-Image models
+        model_class_name = type(model).__name__.lower()
+        if 'qwen' in model_class_name and 'image' in model_class_name:
+            self.log_debug(f"Detected Qwen-Image model for component detection")
+            
+            # For text_encoder, look for text-related components
+            if 'text_encoder' in possible_names:
+                for name, module in model.named_modules():
+                    if any(name_part in name.lower() for name_part in ['txt_', 'text_', 'language_', 'time_text_']):
+                        self.log_debug(f"Found Qwen-Image text component: {name}")
+                        return module
+                # If no specific text component, return main model
+                self.log_debug("Using main model for text processing in Qwen-Image")
+                return model
+            
+            # For transformer, the main model IS the transformer
+            if any(name in possible_names for name in ['transformer', 'unet', 'diffusion_model']):
+                self.log_debug("Using main model as transformer for Qwen-Image")
+                return model
+        
+        # Legacy Qwen-Image handling
         if hasattr(model, 'language_model') and 'text_encoder' in possible_names:
             self.log_debug(f"Found Qwen-Image language_model for text_encoder")
             return getattr(model, 'language_model')

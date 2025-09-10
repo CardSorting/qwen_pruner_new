@@ -196,6 +196,20 @@ class QualityEvaluator(LoggerMixin):
     
     def _find_text_encoder(self, model: torch.nn.Module) -> Optional[nn.Module]:
         """Find text encoder component in model."""
+        # For Qwen-Image models, text processing is integrated into the main transformer
+        model_class_name = type(model).__name__.lower()
+        if 'qwen' in model_class_name and 'image' in model_class_name:
+            self.log_debug("Detected Qwen-Image model - text processing is integrated into main transformer")
+            # Look for text-related components within the model
+            for name, module in model.named_modules():
+                if any(name_part in name.lower() for name_part in ['txt_', 'text_', 'language_', 'time_text_']):
+                    self.log_debug(f"Found Qwen-Image text component: {name}")
+                    return module
+            # If no specific text component found, return the main model itself
+            self.log_debug("No specific text component found, using main model for text processing")
+            return model
+        
+        # Traditional text encoder detection for other model types
         for name, module in model.named_modules():
             if any(name_part in name.lower() for name_part in ['text_encoder', 'text_model', 'encoder']):
                 return module
@@ -209,8 +223,16 @@ class QualityEvaluator(LoggerMixin):
     
     def _find_transformer(self, model: torch.nn.Module) -> Optional[nn.Module]:
         """Find transformer component in model."""
+        # For Qwen-Image models, the main model IS the transformer
+        model_class_name = type(model).__name__.lower()
+        if 'qwen' in model_class_name and 'image' in model_class_name:
+            self.log_debug("Detected Qwen-Image model - main model is the transformer")
+            return model
+        
+        # Look for transformer blocks or main transformer components
         for name, module in model.named_modules():
-            if any(name_part in name.lower() for name_part in ['transformer', 'unet', 'diffusion_model']):
+            if any(name_part in name.lower() for name_part in ['transformer_blocks', 'transformer', 'unet', 'diffusion_model']):
+                self.log_debug(f"Found transformer component: {name}")
                 return module
         
         # Try direct attribute access
