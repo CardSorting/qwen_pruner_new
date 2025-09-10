@@ -74,6 +74,13 @@ class UnifiedPruner(LoggerMixin):
         self.nano_memory_threshold = 0.70  # Trigger cleanup at 70% usage
         self.nano_check_interval = 1  # Check memory every operation
         self.nano_memory_fraction = 0.60  # Use only 60% of GPU memory
+        
+        # Pico-chunking settings for ultimate OOM prevention
+        self.pico_chunking = False
+        self.pico_chunk_size = 1000  # 1K parameters per pico chunk
+        self.pico_memory_threshold = 0.65  # Trigger cleanup at 65% usage
+        self.pico_check_interval = 1  # Check memory every operation
+        self.pico_memory_fraction = 0.50  # Use only 50% of GPU memory
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
@@ -869,7 +876,9 @@ class UnifiedPruner(LoggerMixin):
         usage_ratio = allocated / total
         
         # Use dynamic threshold based on mode
-        if self.nano_chunking:
+        if self.pico_chunking:
+            threshold = self.pico_memory_threshold
+        elif self.nano_chunking:
             threshold = self.nano_memory_threshold
         elif self.mega_ultra_conservative:
             threshold = self.pinhole_memory_threshold
@@ -881,7 +890,9 @@ class UnifiedPruner(LoggerMixin):
         # If using more than threshold of GPU memory, take aggressive action
         if usage_ratio > threshold:
             self.log_warning(f"High memory usage detected: {usage_ratio*100:.1f}% (threshold: {threshold*100:.1f}%)")
-            if self.nano_chunking:
+            if self.pico_chunking:
+                self._pico_memory_management()
+            elif self.nano_chunking:
                 self._nano_memory_management()
             elif self.mega_ultra_conservative:
                 self._mega_ultra_conservative_memory_management()
@@ -921,7 +932,9 @@ class UnifiedPruner(LoggerMixin):
         self.operation_count += 1
         
         # Use appropriate check interval based on mode
-        if self.nano_chunking:
+        if self.pico_chunking:
+            check_interval = self.pico_check_interval
+        elif self.nano_chunking:
             check_interval = self.nano_check_interval
         elif self.mega_ultra_conservative:
             check_interval = self.pinhole_check_interval
@@ -930,7 +943,9 @@ class UnifiedPruner(LoggerMixin):
         
         if self.operation_count % check_interval == 0:
             self._check_memory_pressure()
-            if self.nano_chunking:
+            if self.pico_chunking:
+                self._pico_memory_management()
+            elif self.nano_chunking:
                 self._nano_memory_management()
             elif self.mega_ultra_conservative:
                 self._mega_ultra_conservative_memory_management()
@@ -938,6 +953,39 @@ class UnifiedPruner(LoggerMixin):
                 self._extreme_memory_management()
             elif self.ultra_aggressive_memory:
                 self._ultra_aggressive_memory_management()
+    
+    def _pico_memory_management(self):
+        """Pico memory management for ultimate OOM prevention with maximum cleanup."""
+        if not torch.cuda.is_available():
+            return
+            
+        # 1. Ultra-aggressive cache clearing (30 rounds for maximum effect)
+        for _ in range(30):
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+        
+        # 2. Force garbage collection multiple times
+        import gc
+        for _ in range(30):
+            gc.collect()
+        
+        # 3. Reset all memory stats
+        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.reset_accumulated_memory_stats()
+        
+        # 4. Set ultra-conservative memory fraction
+        if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+            try:
+                torch.cuda.set_per_process_memory_fraction(self.pico_memory_fraction)
+            except:
+                pass
+        
+        # 5. Log detailed memory status (only in verbose mode)
+        if hasattr(self, '_verbose') and self._verbose:
+            allocated = torch.cuda.memory_allocated() / (1024**3)
+            cached = torch.cuda.memory_reserved() / (1024**3)
+            total = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+            self.log_debug(f"Pico cleanup: {allocated:.2f}GB/{total:.2f}GB allocated, {cached:.2f}GB cached")
     
     def _nano_memory_management(self):
         """Nano memory management for extreme OOM situations with maximum cleanup."""
@@ -1066,6 +1114,60 @@ class UnifiedPruner(LoggerMixin):
         if hasattr(self, '_verbose') and self._verbose:
             self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
         return dynamic_chunk_size
+    
+    def _pico_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply pico-chunked pruning for ultimate OOM prevention with parameter-by-parameter processing."""
+        total_params = param.numel()
+        
+        # Use ultra-small pico chunks
+        chunk_size = self.pico_chunk_size
+        
+        # Pico memory cleanup before starting
+        self._pico_memory_management()
+        
+        # Calculate threshold using minimal sampling for speed
+        sample_size = min(5000, total_params)  # Reduced to 5k for speed
+        indices = torch.randperm(total_params)[:sample_size]
+        sample = torch.abs(param.data.flatten()[indices])
+        threshold = torch.quantile(sample, sparsity)
+        
+        # Clear sample immediately
+        del sample, indices
+        self._pico_memory_management()
+        
+        # Process in pico chunks with maximum memory management
+        flat_param = param.data.flatten()
+        total_pruned = 0
+        
+        for i in range(0, total_params, chunk_size):
+            # Check memory pressure before each pico chunk
+            self._check_memory_pressure()
+            
+            end_idx = min(i + chunk_size, total_params)
+            chunk = flat_param[i:end_idx]
+            
+            # Create mask for this pico chunk
+            mask = torch.abs(chunk) > threshold
+            chunk *= mask.float()
+            
+            # Count pruned in this pico chunk
+            chunk_pruned = (~mask).sum().item()
+            total_pruned += chunk_pruned
+            
+            # Pico cleanup after each pico chunk
+            del chunk, mask
+            self._pico_memory_management()
+            
+            # Increment operation count
+            self._increment_operation_count()
+        
+        # Log results
+        actual_sparsity = total_pruned / total_params
+        self.log_debug(f"Pico chunked pruning: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Final cleanup
+        del flat_param
+        self._pico_memory_management()
     
     def _nano_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply nano-chunked pruning for extreme OOM situations with parameter-by-parameter processing."""
@@ -1284,6 +1386,12 @@ class UnifiedPruner(LoggerMixin):
     def _chunked_magnitude_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply chunked magnitude-based pruning for very large parameters."""
         total_params = param.numel()
+        
+        # Use pico chunking for ultimate OOM prevention
+        if self.pico_chunking or total_params > 200000000:  # 200M parameters
+            self.log_debug(f"Using pico chunked pruning for very large parameter ({total_params:,} params)")
+            self._pico_chunked_pruning(param, sparsity)
+            return
         
         # Use nano chunking for extreme OOM situations
         if self.nano_chunking or total_params > 100000000:  # 100M parameters
@@ -1877,6 +1985,8 @@ Examples:
                        help="Use mega ultra-conservative pinhole memory management (100K chunks, 75% threshold, 70% memory limit)")
     parser.add_argument("--nano_memory", action="store_true",
                        help="Use nano chunking for extreme OOM situations (10K chunks, 70% threshold, 60% memory limit)")
+    parser.add_argument("--pico_memory", action="store_true",
+                       help="Use pico chunking for ultimate OOM prevention (1K chunks, 65% threshold, 50% memory limit)")
     
     # Model saving options
     parser.add_argument("--no_unique_names", action="store_true",
@@ -1955,6 +2065,19 @@ Examples:
             pruner.nano_chunk_size = 10000  # 10K parameters per nano chunk
             pruner.nano_memory_fraction = 0.60  # Use only 60% of GPU memory
             pruner.log_info("Nano chunking for extreme OOM situations enabled (10K chunks, 70% threshold, 60% memory limit)")
+        
+        # Enable pico chunking for ultimate OOM prevention if requested
+        if args.pico_memory:
+            pruner.pico_chunking = True
+            pruner.nano_chunking = True
+            pruner.mega_ultra_conservative = True
+            pruner.extreme_memory_mode = True
+            pruner.ultra_aggressive_memory = True
+            pruner.memory_check_interval = 1  # Check memory every operation
+            pruner.pico_memory_threshold = 0.65  # Trigger cleanup at 65% usage
+            pruner.pico_chunk_size = 1000  # 1K parameters per pico chunk
+            pruner.pico_memory_fraction = 0.50  # Use only 50% of GPU memory
+            pruner.log_info("Pico chunking for ultimate OOM prevention enabled (1K chunks, 65% threshold, 50% memory limit)")
         
         # Set verbose flag for memory management logging
         pruner._verbose = args.verbose
