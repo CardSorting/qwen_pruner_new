@@ -116,6 +116,7 @@ class PruningResult:
     metrics: Optional[PruningMetrics] = None
     error_message: Optional[str] = None
     warnings: List[str] = field(default_factory=list)
+    saved_path: Optional[str] = None
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to dictionary."""
@@ -124,6 +125,7 @@ class PruningResult:
             'pruned_model': None,  # Can't serialize model
             'metrics': self.metrics.to_dict() if self.metrics else None,
             'error_message': self.error_message,
+            'saved_path': self.saved_path,
             'warnings': self.warnings
         }
 

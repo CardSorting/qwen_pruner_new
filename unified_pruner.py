@@ -94,7 +94,7 @@ class UnifiedPruner(LoggerMixin):
         
         return self.analysis_cache
     
-    def prune_model(self, config: PruningConfig, output_path: Optional[str] = None, use_dummy_model: bool = False) -> PruningResult:
+    def prune_model(self, config: PruningConfig, output_path: Optional[str] = None, use_dummy_model: bool = False, use_unique_names: bool = True) -> PruningResult:
         """Prune the model according to the given configuration."""
         self.log_info("Starting unified model pruning with ultra-aggressive memory management...")
         
@@ -130,7 +130,16 @@ class UnifiedPruner(LoggerMixin):
             
             # Save pruned model if output path provided
             if output_path and result.success:
-                self.model_saver.save_model(result.pruned_model, output_path, config)
+                if use_unique_names:
+                    # Generate unique model name to prevent overwriting
+                    unique_output_path = self._generate_unique_model_name(output_path, config)
+                    self.model_saver.save_model(result.pruned_model, unique_output_path, config)
+                    # Update result with the actual saved path
+                    result.saved_path = unique_output_path
+                else:
+                    # Use original path (may overwrite existing models)
+                    self.model_saver.save_model(result.pruned_model, output_path, config)
+                    result.saved_path = output_path
             
             self.log_info("Unified model pruning completed successfully")
             return result
@@ -1061,6 +1070,55 @@ class UnifiedPruner(LoggerMixin):
         del flat_param
         self._mega_ultra_conservative_memory_management()
     
+    def _generate_unique_model_name(self, base_path: str, config: PruningConfig) -> str:
+        """Generate a unique model name with timestamp and pruning details."""
+        import datetime
+        import os
+        
+        # Get current timestamp
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        
+        # Extract base directory and name
+        base_dir = os.path.dirname(base_path)
+        base_name = os.path.basename(base_path)
+        
+        # Create descriptive suffix based on pruning configuration
+        suffix_parts = []
+        
+        # Add strategy
+        suffix_parts.append(config.strategy.value.lower())
+        
+        # Add sparsity information
+        sparsities = []
+        if config.text_encoder_sparsity > 0:
+            sparsities.append(f"te{config.text_encoder_sparsity:.1f}")
+        if config.transformer_sparsity > 0:
+            sparsities.append(f"tr{config.transformer_sparsity:.1f}")
+        if config.vae_sparsity > 0:
+            sparsities.append(f"vae{config.vae_sparsity:.1f}")
+        
+        if sparsities:
+            suffix_parts.append("_".join(sparsities))
+        
+        # Add layer removal information
+        if config.text_encoder_layers_to_remove:
+            suffix_parts.append(f"tel{len(config.text_encoder_layers_to_remove)}")
+        if config.transformer_layers_to_remove:
+            suffix_parts.append(f"trl{len(config.transformer_layers_to_remove)}")
+        if config.attention_heads_to_remove:
+            total_heads = sum(len(heads) for heads in config.attention_heads_to_remove.values())
+            suffix_parts.append(f"ah{total_heads}")
+        
+        # Combine all parts
+        suffix = "_".join(suffix_parts) if suffix_parts else "pruned"
+        
+        # Create unique name
+        unique_name = f"{base_name}_{suffix}_{timestamp}"
+        unique_path = os.path.join(base_dir, unique_name)
+        
+        self.log_info(f"Generated unique model name: {unique_name}")
+        return unique_path
+    
     def _micro_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply micro-chunked pruning for extreme memory constraints."""
         total_params = param.numel()
@@ -1707,6 +1765,10 @@ Examples:
     parser.add_argument("--pinhole_memory", action="store_true",
                        help="Use mega ultra-conservative pinhole memory management (100K chunks, 75% threshold, 70% memory limit)")
     
+    # Model saving options
+    parser.add_argument("--no_unique_names", action="store_true",
+                       help="Disable unique model naming (models will overwrite existing ones)")
+    
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
     
@@ -1787,14 +1849,18 @@ Examples:
         
         # Perform pruning
         print("Starting unified model pruning...")
-        result = pruner.prune_model(config, args.output_path, use_dummy_model=args.use_dummy_model)
+        use_unique_names = not args.no_unique_names
+        result = pruner.prune_model(config, args.output_path, use_dummy_model=args.use_dummy_model, use_unique_names=use_unique_names)
         
         # Print results
         pruner.print_pruning_results(result)
         
         if result.success:
             print(f"\n✅ Pruning completed successfully!")
-            print(f"Pruned model saved to: {args.output_path}")
+            if result.saved_path:
+                print(f"Pruned model saved to: {result.saved_path}")
+            else:
+                print(f"Pruned model saved to: {args.output_path}")
         else:
             print(f"\n❌ Pruning failed: {result.error_message}")
             return 1
