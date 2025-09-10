@@ -54,6 +54,12 @@ class UnifiedPruner(LoggerMixin):
         self.ultra_aggressive_memory = True
         self.memory_check_interval = 50  # Check memory every 50 operations
         self.operation_count = 0
+        
+        # Extreme memory management settings
+        self.extreme_memory_mode = False
+        self.micro_chunk_size = 1000000  # 1M parameters per micro-chunk
+        self.memory_threshold = 0.85  # Trigger cleanup at 85% usage
+        self.dynamic_chunk_sizing = True
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
@@ -838,10 +844,16 @@ class UnifiedPruner(LoggerMixin):
         total = torch.cuda.get_device_properties(0).total_memory
         usage_ratio = allocated / total
         
-        # If using more than 90% of GPU memory, take aggressive action
-        if usage_ratio > 0.9:
-            self.log_warning(f"High memory usage detected: {usage_ratio*100:.1f}%")
-            self._emergency_memory_cleanup()
+        # Use dynamic threshold based on mode
+        threshold = self.memory_threshold if self.extreme_memory_mode else 0.9
+        
+        # If using more than threshold of GPU memory, take aggressive action
+        if usage_ratio > threshold:
+            self.log_warning(f"High memory usage detected: {usage_ratio*100:.1f}% (threshold: {threshold*100:.1f}%)")
+            if self.extreme_memory_mode:
+                self._extreme_memory_management()
+            else:
+                self._emergency_memory_cleanup()
     
     def _emergency_memory_cleanup(self):
         """Emergency memory cleanup when under extreme pressure."""
@@ -875,12 +887,138 @@ class UnifiedPruner(LoggerMixin):
             self._check_memory_pressure()
             if self.ultra_aggressive_memory:
                 self._ultra_aggressive_memory_management()
+            if self.extreme_memory_mode:
+                self._extreme_memory_management()
+    
+    def _extreme_memory_management(self):
+        """Extreme memory management with micro-chunking and dynamic allocation."""
+        if not torch.cuda.is_available():
+            return
+            
+        # 1. Multiple rounds of aggressive cleanup
+        for _ in range(5):
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+        
+        # 2. Force garbage collection multiple times
+        import gc
+        for _ in range(5):
+            gc.collect()
+        
+        # 3. Reset all memory stats
+        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.reset_accumulated_memory_stats()
+        
+        # 4. Set very conservative memory fraction
+        if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+            try:
+                torch.cuda.set_per_process_memory_fraction(0.80)  # Use only 80% of GPU memory
+            except:
+                pass
+        
+        # 5. Log detailed memory status
+        allocated = torch.cuda.memory_allocated() / (1024**3)
+        cached = torch.cuda.memory_reserved() / (1024**3)
+        total = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+        self.log_debug(f"Extreme cleanup: {allocated:.2f}GB/{total:.2f}GB allocated, {cached:.2f}GB cached")
+    
+    def _get_dynamic_chunk_size(self, total_params: int) -> int:
+        """Dynamically calculate chunk size based on available memory."""
+        if not torch.cuda.is_available():
+            return self.micro_chunk_size
+            
+        # Get current memory usage
+        allocated = torch.cuda.memory_allocated()
+        total = torch.cuda.get_device_properties(0).total_memory
+        free_memory = total - allocated
+        
+        # Calculate chunk size based on available memory
+        # Use only 10% of free memory for each chunk
+        memory_per_chunk = free_memory * 0.1
+        
+        # Estimate parameters per GB (rough estimate: 4 bytes per parameter)
+        bytes_per_param = 4
+        params_per_gb = (1024**3) // bytes_per_param
+        
+        # Calculate dynamic chunk size
+        dynamic_chunk_size = int(memory_per_chunk * params_per_gb / (1024**3))
+        
+        # Clamp between micro_chunk_size and 10M
+        dynamic_chunk_size = max(self.micro_chunk_size, min(dynamic_chunk_size, 10000000))
+        
+        self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
+        return dynamic_chunk_size
+    
+    def _micro_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply micro-chunked pruning for extreme memory constraints."""
+        total_params = param.numel()
+        
+        # Use dynamic chunk sizing if enabled
+        if self.dynamic_chunk_sizing:
+            chunk_size = self._get_dynamic_chunk_size(total_params)
+        else:
+            chunk_size = self.micro_chunk_size
+        
+        # Extreme memory cleanup before starting
+        self._extreme_memory_management()
+        
+        # Calculate threshold using very small sampling
+        sample_size = min(50000, total_params)  # Reduced from 100k to 50k
+        indices = torch.randperm(total_params)[:sample_size]
+        sample = torch.abs(param.data.flatten()[indices])
+        threshold = torch.quantile(sample, sparsity)
+        
+        # Clear sample immediately
+        del sample, indices
+        self._extreme_memory_management()
+        
+        # Process in micro-chunks with extreme memory management
+        flat_param = param.data.flatten()
+        total_pruned = 0
+        
+        for i in range(0, total_params, chunk_size):
+            # Check memory pressure before each micro-chunk
+            self._check_memory_pressure()
+            
+            end_idx = min(i + chunk_size, total_params)
+            chunk = flat_param[i:end_idx]
+            
+            # Create mask for this micro-chunk
+            mask = torch.abs(chunk) > threshold
+            chunk *= mask.float()
+            
+            # Count pruned in this micro-chunk
+            chunk_pruned = (~mask).sum().item()
+            total_pruned += chunk_pruned
+            
+            # Extreme cleanup after each micro-chunk
+            del chunk, mask
+            self._extreme_memory_management()
+            
+            # Increment operation count
+            self._increment_operation_count()
+        
+        # Log results
+        actual_sparsity = total_pruned / total_params
+        self.log_debug(f"Micro-chunked pruning: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Final cleanup
+        del flat_param
+        self._extreme_memory_management()
     
     def _chunked_magnitude_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply chunked magnitude-based pruning for very large parameters."""
-        # Ultra-aggressive chunking for extreme memory constraints
-        chunk_size = 5000000  # 5M parameters per chunk (reduced from 10M)
         total_params = param.numel()
+        
+        # Use micro-chunking for extreme memory constraints
+        if self.extreme_memory_mode or total_params > 100000000:  # 100M parameters
+            self.log_debug(f"Using micro-chunked pruning for very large parameter ({total_params:,} params)")
+            self._micro_chunked_pruning(param, sparsity)
+            return
+        
+        # Standard chunked pruning for moderately large parameters
+        chunk_size = 5000000  # 5M parameters per chunk
+        self.log_debug(f"Using standard chunked pruning ({total_params:,} params)")
         
         # Initial aggressive memory cleanup
         self._ultra_aggressive_memory_management()
@@ -1446,6 +1584,8 @@ Examples:
                        help="Use memory-efficient pruning (in-place, chunked processing)")
     parser.add_argument("--ultra_aggressive_memory", action="store_true",
                        help="Use ultra-aggressive memory management (emergency cleanup, smaller chunks)")
+    parser.add_argument("--extreme_memory", action="store_true",
+                       help="Use extreme memory management (micro-chunking, dynamic allocation, 85% threshold)")
     
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
@@ -1488,6 +1628,15 @@ Examples:
             pruner.ultra_aggressive_memory = True
             pruner.memory_check_interval = 25  # Check memory every 25 operations
             pruner.log_info("Ultra-aggressive memory management enabled")
+        
+        # Enable extreme memory management if requested
+        if args.extreme_memory:
+            pruner.extreme_memory_mode = True
+            pruner.ultra_aggressive_memory = True
+            pruner.memory_check_interval = 10  # Check memory every 10 operations
+            pruner.memory_threshold = 0.85  # Trigger cleanup at 85% usage
+            pruner.micro_chunk_size = 500000  # 500K parameters per micro-chunk
+            pruner.log_info("Extreme memory management enabled (micro-chunking, 85% threshold)")
         
         if args.analyze_only:
             # Only analyze the model
