@@ -1,0 +1,1136 @@
+#!/usr/bin/env python3
+"""
+Unified Qwen-Image Model Pruning System
+=======================================
+
+A single, definitive pruning implementation that combines all pruning strategies
+into one seamless pipeline. This replaces all the scattered pruning implementations.
+
+Usage:
+    python unified_pruner.py --model_path /path/to/model --preset aggressive
+    python unified_pruner.py --model_path /path/to/model --analyze_only
+    python unified_pruner.py --list_presets
+"""
+
+import argparse
+import os
+import sys
+import torch
+import torch.nn as nn
+from typing import Dict, List, Optional, Any, Tuple
+import copy
+import time
+import json
+from datetime import datetime
+
+# Import our modules
+from config import PruningConfig, PruningStrategy, PruningMethod, create_pruning_presets, get_preset_descriptions
+from pruning_types import PruningResult, PruningMetrics, ModelAnalysis
+from logger import setup_logger, get_logger, LoggerMixin
+from model_analyzer import ModelAnalyzer
+from quality_evaluator import QualityEvaluator
+from memory_utils import MemoryUtils
+from model_utils import ModelLoader, ModelSaver
+
+
+class UnifiedPruner(LoggerMixin):
+    """
+    Unified pruning implementation that handles all pruning strategies
+    in a single, seamless pipeline.
+    """
+    
+    def __init__(self, model_path: str):
+        super().__init__()
+        self.model_path = model_path
+        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        
+        # Initialize components
+        self.analyzer = ModelAnalyzer()
+        self.quality_evaluator = QualityEvaluator()
+        self.memory_utils = MemoryUtils()
+        self.model_loader = ModelLoader()
+        self.model_saver = ModelSaver()
+        
+        # Cache
+        self.analysis_cache = None
+        self.original_metrics = None
+    
+    def analyze_model(self, force_reanalysis: bool = False) -> ModelAnalysis:
+        """Analyze the model structure and importance metrics."""
+        if self.analysis_cache is None or force_reanalysis:
+            self.log_info("Analyzing model structure...")
+            
+            model = self.model_loader.load_model(self.model_path)
+            self.analysis_cache = self.analyzer.analyze(model)
+            
+            # Store original metrics
+            if self.original_metrics is None:
+                self.original_metrics = self._compute_model_metrics(model)
+            
+            self.log_info("Model analysis completed")
+        
+        return self.analysis_cache
+    
+    def prune_model(self, config: PruningConfig, output_path: Optional[str] = None) -> PruningResult:
+        """Prune the model according to the given configuration."""
+        self.log_info("Starting unified model pruning...")
+        
+        try:
+            # Load model
+            model = self.model_loader.load_model(self.model_path)
+            
+            # Analyze if needed
+            if self.analysis_cache is None:
+                self.analysis_cache = self.analyze_model()
+            
+            # Apply pruning based on strategy
+            if config.strategy == PruningStrategy.STRUCTURED:
+                result = self._apply_structured_pruning(model, config)
+            elif config.strategy == PruningStrategy.UNSTRUCTURED:
+                result = self._apply_unstructured_pruning(model, config)
+            elif config.strategy == PruningStrategy.HYBRID:
+                result = self._apply_hybrid_pruning(model, config)
+            elif config.strategy == PruningStrategy.PROGRESSIVE:
+                result = self._apply_progressive_pruning(model, config)
+            else:
+                raise ValueError(f"Unknown pruning strategy: {config.strategy}")
+            
+            # Save pruned model if output path provided
+            if output_path and result.success:
+                self.model_saver.save_model(result.pruned_model, output_path, config)
+            
+            self.log_info("Unified model pruning completed successfully")
+            return result
+            
+        except Exception as e:
+            error_msg = f"Error during unified model pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _apply_structured_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
+        """Apply structured pruning (remove entire components)."""
+        self.log_info("Applying structured pruning...")
+        
+        try:
+            pruned_model = copy.deepcopy(model)
+            
+            # Remove text encoder layers
+            if config.text_encoder_layers_to_remove:
+                self._remove_text_encoder_layers(pruned_model, config.text_encoder_layers_to_remove)
+            
+            # Remove transformer layers
+            if config.transformer_layers_to_remove:
+                self._remove_transformer_layers(pruned_model, config.transformer_layers_to_remove)
+            
+            # Remove attention heads
+            if config.attention_heads_to_remove:
+                self._remove_attention_heads(pruned_model, config.attention_heads_to_remove)
+            
+            # Validate architecture preservation if enabled
+            if config.preserve_architecture:
+                if not self._validate_architecture_preservation(model, pruned_model):
+                    self.log_warning("Architecture validation failed, but continuing with pruning")
+            else:
+                self.log_info("Architecture preservation disabled")
+            
+            # Compute metrics
+            metrics = self._compute_pruning_metrics(model, pruned_model, config)
+            
+            return PruningResult(
+                success=True,
+                pruned_model=pruned_model,
+                metrics=metrics
+            )
+            
+        except Exception as e:
+            error_msg = f"Error during structured pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _apply_unstructured_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
+        """Apply unstructured pruning (remove individual weights)."""
+        self.log_info("Applying unstructured pruning...")
+        
+        try:
+            pruned_model = copy.deepcopy(model)
+            
+            # Apply pruning to different components
+            if config.text_encoder_sparsity > 0:
+                self._prune_component(pruned_model, 'text_encoder', config.text_encoder_sparsity, config.method)
+            
+            if config.transformer_sparsity > 0:
+                self._prune_component(pruned_model, 'transformer', config.transformer_sparsity, config.method)
+            
+            if config.vae_sparsity > 0:
+                self._prune_component(pruned_model, 'vae', config.vae_sparsity, config.method)
+            
+            # Validate architecture preservation if enabled
+            if config.preserve_architecture:
+                if not self._validate_architecture_preservation(model, pruned_model):
+                    self.log_warning("Architecture validation failed, but continuing with pruning")
+            else:
+                self.log_info("Architecture preservation disabled")
+            
+            # Compute metrics
+            metrics = self._compute_pruning_metrics(model, pruned_model, config)
+            
+            return PruningResult(
+                success=True,
+                pruned_model=pruned_model,
+                metrics=metrics
+            )
+            
+        except Exception as e:
+            error_msg = f"Error during unstructured pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _apply_hybrid_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
+        """Apply hybrid pruning (combines structured and unstructured)."""
+        self.log_info("Applying hybrid pruning...")
+        
+        try:
+            pruned_model = copy.deepcopy(model)
+            
+            # Apply structured pruning first
+            if (config.text_encoder_layers_to_remove or 
+                config.transformer_layers_to_remove or 
+                config.attention_heads_to_remove):
+                
+                self.log_info("Applying structured pruning component...")
+                if config.text_encoder_layers_to_remove:
+                    self._remove_text_encoder_layers(pruned_model, config.text_encoder_layers_to_remove)
+                if config.transformer_layers_to_remove:
+                    self._remove_transformer_layers(pruned_model, config.transformer_layers_to_remove)
+                if config.attention_heads_to_remove:
+                    self._remove_attention_heads(pruned_model, config.attention_heads_to_remove)
+            
+            # Apply unstructured pruning
+            if (config.text_encoder_sparsity > 0 or 
+                config.transformer_sparsity > 0 or 
+                config.vae_sparsity > 0):
+                
+                self.log_info("Applying unstructured pruning component...")
+                if config.text_encoder_sparsity > 0:
+                    self._prune_component(pruned_model, 'text_encoder', config.text_encoder_sparsity, config.method)
+                if config.transformer_sparsity > 0:
+                    self._prune_component(pruned_model, 'transformer', config.transformer_sparsity, config.method)
+                if config.vae_sparsity > 0:
+                    self._prune_component(pruned_model, 'vae', config.vae_sparsity, config.method)
+            
+            # Validate architecture preservation if enabled
+            if config.preserve_architecture:
+                if not self._validate_architecture_preservation(model, pruned_model):
+                    self.log_warning("Architecture validation failed, but continuing with pruning")
+            else:
+                self.log_info("Architecture preservation disabled")
+            
+            # Compute metrics
+            metrics = self._compute_pruning_metrics(model, pruned_model, config)
+            
+            return PruningResult(
+                success=True,
+                pruned_model=pruned_model,
+                metrics=metrics
+            )
+            
+        except Exception as e:
+            error_msg = f"Error during hybrid pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _apply_progressive_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
+        """Apply progressive pruning with quality monitoring."""
+        self.log_info("Applying progressive pruning...")
+        
+        try:
+            current_model = copy.deepcopy(model)
+            best_model = copy.deepcopy(model)
+            best_quality = 1.0
+            
+            # Evaluate original model quality
+            original_quality = self.quality_evaluator.evaluate_model_quality(model)
+            self.log_info(f"Original model quality: {original_quality:.3f}")
+            
+            # Progressive pruning steps
+            for step in range(config.progressive_steps):
+                self.log_info(f"Progressive step {step + 1}/{config.progressive_steps}")
+                
+                # Create step configuration
+                step_config = self._create_step_config(config, step)
+                
+                # Apply pruning step
+                step_result = self._execute_pruning_step(current_model, step_config, step)
+                
+                if not step_result.success:
+                    self.log_warning(f"Pruning failed at step {step + 1}, using previous model")
+                    break
+                
+                # Update current model
+                current_model = step_result.pruned_model
+                
+                # Evaluate quality if needed
+                if (step + 1) % config.evaluation_interval == 0:
+                    quality_score = self.quality_evaluator.evaluate_model_quality(current_model)
+                    
+                    # Check if we should continue
+                    should_continue, reason = self._should_continue_pruning(
+                        quality_score, config.max_quality_loss, step
+                    )
+                    
+                    if not should_continue:
+                        self.log_info(f"Stopping progressive pruning: {reason}")
+                        break
+                    
+                    # Update best model if quality is better
+                    if quality_score > best_quality:
+                        best_model = copy.deepcopy(current_model)
+                        best_quality = quality_score
+                        self.log_info(f"New best model found with quality: {quality_score:.3f}")
+            
+            # Use best model as final result
+            final_model = best_model
+            
+            # Compute final metrics
+            metrics = self._compute_pruning_metrics(model, final_model, config)
+            metrics.quality_score = best_quality
+            
+            return PruningResult(
+                success=True,
+                pruned_model=final_model,
+                metrics=metrics
+            )
+            
+        except Exception as e:
+            error_msg = f"Error during progressive pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _remove_text_encoder_layers(self, model: torch.nn.Module, layers_to_remove: List[int]):
+        """Remove specified layers from text encoder while preserving architecture."""
+        if not layers_to_remove:
+            return
+        
+        self.log_info(f"Removing text encoder layers: {layers_to_remove}")
+        
+        # Find text encoder
+        text_encoder = self._find_component(model, 'text_encoder')
+        if text_encoder is None:
+            self.log_warning("Text encoder not found, skipping layer removal")
+            return
+        
+        # Validate layer indices
+        total_layers = len(list(text_encoder.children()))
+        valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
+        
+        if not valid_layers:
+            self.log_warning("No valid layers to remove")
+            return
+        
+        # For architecture preservation, we'll mask the layers instead of removing them
+        # This maintains the same model structure while effectively disabling layers
+        for layer_idx in valid_layers:
+            self.log_debug(f"Masking text encoder layer {layer_idx}")
+            self._mask_layer(text_encoder, layer_idx)
+    
+    def _remove_transformer_layers(self, model: torch.nn.Module, layers_to_remove: List[int]):
+        """Remove specified layers from transformer while preserving architecture."""
+        if not layers_to_remove:
+            return
+        
+        self.log_info(f"Removing transformer layers: {layers_to_remove}")
+        
+        # Find transformer
+        transformer = self._find_component(model, 'transformer')
+        if transformer is None:
+            self.log_warning("Transformer not found, skipping layer removal")
+            return
+        
+        # Validate layer indices
+        total_layers = len(list(transformer.children()))
+        valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
+        
+        if not valid_layers:
+            self.log_warning("No valid layers to remove")
+            return
+        
+        # For architecture preservation, we'll mask the layers instead of removing them
+        for layer_idx in valid_layers:
+            self.log_debug(f"Masking transformer layer {layer_idx}")
+            self._mask_layer(transformer, layer_idx)
+    
+    def _remove_attention_heads(self, model: torch.nn.Module, heads_to_remove: Dict[int, List[int]]):
+        """Remove specified attention heads from layers while preserving architecture."""
+        if not heads_to_remove:
+            return
+        
+        self.log_info(f"Removing attention heads: {heads_to_remove}")
+        
+        # Find all attention modules
+        attention_modules = self._find_attention_modules(model)
+        
+        for layer_idx, head_indices in heads_to_remove.items():
+            if layer_idx < len(attention_modules):
+                attention_module = attention_modules[layer_idx]
+                self._mask_attention_heads(attention_module, head_indices)
+    
+    def _mask_attention_heads(self, attention_module: nn.Module, head_indices: List[int]):
+        """Mask specific heads in an attention module while preserving architecture."""
+        if not hasattr(attention_module, 'num_heads'):
+            return
+        
+        original_heads = attention_module.num_heads
+        valid_heads = [idx for idx in head_indices if 0 <= idx < original_heads]
+        
+        if not valid_heads:
+            self.log_warning("No valid attention heads to remove")
+            return
+        
+        self.log_debug(f"Masking {len(valid_heads)} attention heads out of {original_heads}")
+        
+        # Instead of changing num_heads, we'll mask the attention weights
+        # This preserves the architecture while effectively disabling heads
+        self._apply_attention_head_mask(attention_module, valid_heads)
+    
+    def _mask_layer(self, module: nn.Module, layer_idx: int):
+        """Mask a specific layer by zeroing its parameters while preserving architecture."""
+        try:
+            layers = list(module.children())
+            if layer_idx < len(layers):
+                layer = layers[layer_idx]
+                # Zero out all parameters in the layer
+                for param in layer.parameters():
+                    param.data.zero_()
+                self.log_debug(f"Successfully masked layer {layer_idx}")
+        except Exception as e:
+            self.log_warning(f"Failed to mask layer {layer_idx}: {e}")
+    
+    def _apply_attention_head_mask(self, attention_module: nn.Module, head_indices: List[int]):
+        """Apply masking to specific attention heads while preserving architecture."""
+        try:
+            # Find attention weight parameters
+            for name, param in attention_module.named_parameters():
+                if 'weight' in name.lower() and param.dim() >= 2:
+                    # Calculate head dimension
+                    head_dim = param.shape[-1] // attention_module.num_heads
+                    
+                    # Mask the specified heads
+                    for head_idx in head_indices:
+                        start_idx = head_idx * head_dim
+                        end_idx = start_idx + head_dim
+                        if end_idx <= param.shape[-1]:
+                            param.data[..., start_idx:end_idx] = 0.0
+            
+            self.log_debug(f"Successfully masked attention heads: {head_indices}")
+        except Exception as e:
+            self.log_warning(f"Failed to mask attention heads {head_indices}: {e}")
+    
+    def _validate_architecture_preservation(self, original_model: torch.nn.Module, pruned_model: torch.nn.Module) -> bool:
+        """Validate that the pruned model maintains the same architecture as the original."""
+        try:
+            # Check that both models have the same structure
+            original_structure = self._get_model_structure(original_model)
+            pruned_structure = self._get_model_structure(pruned_model)
+            
+            if original_structure != pruned_structure:
+                self.log_warning("Model structure changed during pruning")
+                return False
+            
+            # Check that parameter shapes are preserved
+            original_shapes = {name: param.shape for name, param in original_model.named_parameters()}
+            pruned_shapes = {name: param.shape for name, param in pruned_model.named_parameters()}
+            
+            if original_shapes != pruned_shapes:
+                self.log_warning("Parameter shapes changed during pruning")
+                return False
+            
+            self.log_info("Architecture preservation validated successfully")
+            return True
+            
+        except Exception as e:
+            self.log_error(f"Architecture validation failed: {e}")
+            return False
+    
+    def _get_model_structure(self, model: torch.nn.Module) -> Dict[str, Any]:
+        """Get a representation of the model structure for comparison."""
+        structure = {}
+        
+        for name, module in model.named_modules():
+            if len(list(module.children())) == 0:  # Leaf modules only
+                structure[name] = {
+                    'type': type(module).__name__,
+                    'parameters': {param_name: param.shape for param_name, param in module.named_parameters()}
+                }
+        
+        return structure
+    
+    def _measure_inference_time(self, model: torch.nn.Module, num_runs: int = 5) -> float:
+        """Measure inference time for the model."""
+        try:
+            model.eval()
+            
+            # Create dummy input for timing
+            # This is a simplified approach - in practice, you'd use actual model inputs
+            dummy_input = torch.randn(1, 3, 224, 224).to(self.device)
+            
+            # Warmup runs
+            with torch.no_grad():
+                for _ in range(3):
+                    try:
+                        _ = model(dummy_input)
+                    except:
+                        # If model doesn't accept this input, skip timing
+                        return 0.0
+            
+            # Measure inference time
+            times = []
+            with torch.no_grad():
+                for _ in range(num_runs):
+                    start_time = time.time()
+                    try:
+                        _ = model(dummy_input)
+                        end_time = time.time()
+                        times.append(end_time - start_time)
+                    except:
+                        # If inference fails, return 0
+                        return 0.0
+            
+            if times:
+                avg_time = sum(times) / len(times)
+                self.log_debug(f"Average inference time: {avg_time:.4f}s")
+                return avg_time
+            else:
+                return 0.0
+                
+        except Exception as e:
+            self.log_debug(f"Error measuring inference time: {e}")
+            return 0.0
+    
+    def _estimate_memory_from_dtype(self, model: torch.nn.Module, param_count: int) -> float:
+        """Estimate memory usage based on actual model parameter dtypes."""
+        try:
+            # Get the most common dtype from model parameters
+            dtypes = [p.dtype for p in model.parameters()]
+            if not dtypes:
+                return 0.0
+            
+            # Use the most common dtype
+            from collections import Counter
+            dtype_counts = Counter(dtypes)
+            most_common_dtype = dtype_counts.most_common(1)[0][0]
+            
+            # Calculate bytes per parameter based on dtype
+            if most_common_dtype == torch.float32:
+                bytes_per_param = 4
+            elif most_common_dtype == torch.float16:
+                bytes_per_param = 2
+            elif most_common_dtype == torch.bfloat16:
+                bytes_per_param = 2
+            elif most_common_dtype == torch.int8:
+                bytes_per_param = 1
+            else:
+                bytes_per_param = 4  # Default to float32
+            
+            memory_gb = (param_count * bytes_per_param) / (1024**3)
+            self.log_debug(f"Estimated memory for {param_count} parameters with {most_common_dtype}: {memory_gb:.2f} GB")
+            return memory_gb
+            
+        except Exception as e:
+            self.log_debug(f"Error estimating memory from dtype: {e}")
+            # Fallback to float32 assumption
+            return (param_count * 4) / (1024**3)
+    
+    def _prune_component(self, model: torch.nn.Module, component_name: str, 
+                        sparsity: float, method: PruningMethod):
+        """Prune a specific component of the model."""
+        self.log_info(f"Pruning {component_name} with {sparsity*100:.1f}% sparsity using {method.value} method")
+        
+        # Find the component
+        component = self._find_component(model, component_name)
+        if component is None:
+            self.log_warning(f"{component_name} not found, skipping pruning")
+            return
+        
+        # Apply pruning method
+        if method == PruningMethod.MAGNITUDE:
+            self._magnitude_based_pruning(component, sparsity)
+        elif method == PruningMethod.GRADIENT:
+            self._gradient_based_pruning(component, sparsity)
+        elif method == PruningMethod.ACTIVATION:
+            self._activation_based_pruning(component, sparsity)
+        else:
+            # Default to magnitude-based pruning
+            self._magnitude_based_pruning(component, sparsity)
+    
+    def _magnitude_based_pruning(self, module: nn.Module, sparsity: float):
+        """Apply magnitude-based pruning to a module."""
+        for name, param in module.named_parameters():
+            if param.dim() > 1:  # Only prune multi-dimensional parameters
+                # Calculate threshold
+                flat_param = param.data.flatten()
+                threshold = torch.quantile(torch.abs(flat_param), sparsity)
+                
+                # Create mask
+                mask = torch.abs(param.data) > threshold
+                
+                # Apply mask
+                param.data *= mask.float()
+    
+    def _gradient_based_pruning(self, module: nn.Module, sparsity: float):
+        """Apply gradient-based pruning to a module."""
+        for name, param in module.named_parameters():
+            if param.dim() > 1 and param.grad is not None:
+                # Use gradient magnitude as importance
+                importance = torch.abs(param.grad.data)
+                flat_importance = importance.flatten()
+                threshold = torch.quantile(flat_importance, sparsity)
+                
+                # Create mask
+                mask = importance > threshold
+                
+                # Apply mask
+                param.data *= mask.float()
+    
+    def _activation_based_pruning(self, module: nn.Module, sparsity: float):
+        """Apply activation-based pruning to a module."""
+        for name, param in module.named_parameters():
+            if param.dim() > 1:
+                # Use parameter magnitude as proxy for activation importance
+                importance = torch.abs(param.data)
+                flat_importance = importance.flatten()
+                threshold = torch.quantile(flat_importance, sparsity)
+                
+                # Create mask
+                mask = importance > threshold
+                
+                # Apply mask
+                param.data *= mask.float()
+    
+    def _create_step_config(self, base_config: PruningConfig, step: int) -> PruningConfig:
+        """Create configuration for a specific progressive step."""
+        # Calculate step ratio (how much of the total pruning to apply)
+        step_ratio = (step + 1) / base_config.progressive_steps
+        
+        # Create step configuration
+        step_config = PruningConfig()
+        step_config.strategy = PruningStrategy.HYBRID  # Use hybrid for progressive
+        step_config.method = base_config.method
+        
+        # Scale down structured pruning
+        if base_config.text_encoder_layers_to_remove:
+            num_layers = len(base_config.text_encoder_layers_to_remove)
+            layers_to_remove = int(num_layers * step_ratio)
+            step_config.text_encoder_layers_to_remove = base_config.text_encoder_layers_to_remove[:layers_to_remove]
+        
+        if base_config.transformer_layers_to_remove:
+            num_layers = len(base_config.transformer_layers_to_remove)
+            layers_to_remove = int(num_layers * step_ratio)
+            step_config.transformer_layers_to_remove = base_config.transformer_layers_to_remove[:layers_to_remove]
+        
+        # Scale down attention head removal
+        for layer_idx, heads in base_config.attention_heads_to_remove.items():
+            num_heads = len(heads)
+            heads_to_remove = int(num_heads * step_ratio)
+            step_config.attention_heads_to_remove[layer_idx] = heads[:heads_to_remove]
+        
+        # Scale down sparsity
+        step_config.text_encoder_sparsity = base_config.text_encoder_sparsity * step_ratio
+        step_config.transformer_sparsity = base_config.transformer_sparsity * step_ratio
+        step_config.vae_sparsity = base_config.vae_sparsity * step_ratio
+        
+        # Copy other settings
+        step_config.target_memory_gb = base_config.target_memory_gb
+        step_config.max_quality_loss = base_config.max_quality_loss
+        
+        return step_config
+    
+    def _execute_pruning_step(self, model: torch.nn.Module, 
+                             step_config: PruningConfig, step: int) -> Dict[str, Any]:
+        """Execute a single pruning step."""
+        start_time = time.time()
+        
+        try:
+            # Apply pruning using hybrid approach
+            result = self._apply_hybrid_pruning(model, step_config)
+            
+            execution_time = time.time() - start_time
+            
+            if result.success:
+                self.log_info(f"Step {step + 1} completed successfully in {execution_time:.2f}s")
+                return {
+                    'step': step + 1,
+                    'success': True,
+                    'pruned_model': result.pruned_model,
+                    'metrics': result.metrics,
+                    'execution_time': execution_time
+                }
+            else:
+                self.log_error(f"Step {step + 1} failed: {result.error_message}")
+                return {
+                    'step': step + 1,
+                    'success': False,
+                    'error': result.error_message
+                }
+                
+        except Exception as e:
+            error_msg = f"Error in step {step + 1}: {e}"
+            self.log_error(error_msg)
+            return {
+                'step': step + 1,
+                'success': False,
+                'error': error_msg
+            }
+    
+    def _should_continue_pruning(self, quality_score: float, 
+                                max_quality_loss: float, step: int) -> Tuple[bool, str]:
+        """Determine if progressive pruning should continue."""
+        quality_loss = 1.0 - quality_score
+        
+        if quality_loss > max_quality_loss:
+            return False, f"Quality loss ({quality_loss:.3f}) exceeds maximum ({max_quality_loss:.3f})"
+        
+        return True, "Quality within acceptable range"
+    
+    def _find_component(self, model: torch.nn.Module, component_name: str) -> Optional[nn.Module]:
+        """Find a specific component in the model."""
+        if component_name == 'text_encoder':
+            return self._find_text_encoder(model)
+        elif component_name == 'transformer':
+            return self._find_transformer(model)
+        elif component_name == 'vae':
+            return self._find_vae(model)
+        else:
+            return None
+    
+    def _find_text_encoder(self, model: torch.nn.Module) -> Optional[nn.Module]:
+        """Find text encoder component in model."""
+        for name, module in model.named_modules():
+            if any(name_part in name.lower() for name_part in ['text_encoder', 'text_model', 'encoder']):
+                return module
+        
+        # Try direct attribute access
+        for attr_name in ['text_encoder', 'text_model', 'encoder']:
+            if hasattr(model, attr_name):
+                return getattr(model, attr_name)
+        
+        return None
+    
+    def _find_transformer(self, model: torch.nn.Module) -> Optional[nn.Module]:
+        """Find transformer component in model."""
+        for name, module in model.named_modules():
+            if any(name_part in name.lower() for name_part in ['transformer', 'unet', 'diffusion_model']):
+                return module
+        
+        # Try direct attribute access
+        for attr_name in ['transformer', 'unet', 'diffusion_model']:
+            if hasattr(model, attr_name):
+                return getattr(model, attr_name)
+        
+        return None
+    
+    def _find_vae(self, model: torch.nn.Module) -> Optional[nn.Module]:
+        """Find VAE component in model."""
+        for name, module in model.named_modules():
+            if any(name_part in name.lower() for name_part in ['vae', 'autoencoder']):
+                return module
+        
+        # Try direct attribute access
+        for attr_name in ['vae', 'autoencoder']:
+            if hasattr(model, attr_name):
+                return getattr(model, attr_name)
+        
+        return None
+    
+    def _find_attention_modules(self, model: torch.nn.Module) -> List[nn.Module]:
+        """Find all attention modules in the model."""
+        attention_modules = []
+        
+        for name, module in model.named_modules():
+            if 'attention' in name.lower() or 'attn' in name.lower():
+                attention_modules.append(module)
+        
+        return attention_modules
+    
+    def _compute_pruning_metrics(self, original_model: torch.nn.Module, 
+                                pruned_model: torch.nn.Module, 
+                                config: PruningConfig) -> PruningMetrics:
+        """Compute metrics for the pruning operation."""
+        # Count parameters
+        original_params = sum(p.numel() for p in original_model.parameters())
+        pruned_params = sum(p.numel() for p in pruned_model.parameters())
+        parameter_reduction = (original_params - pruned_params) / original_params if original_params > 0 else 0.0
+        
+        # Estimate memory usage based on actual model dtype
+        original_memory = self._estimate_memory_from_dtype(original_model, original_params)
+        pruned_memory = self._estimate_memory_from_dtype(pruned_model, pruned_params)
+        memory_reduction = (original_memory - pruned_memory) / original_memory if original_memory > 0 else 0.0
+        
+        # Count removed components
+        layers_removed = len(config.text_encoder_layers_to_remove) + len(config.transformer_layers_to_remove)
+        attention_heads_removed = sum(len(heads) for heads in config.attention_heads_to_remove.values())
+        
+        # Calculate average sparsity applied
+        sparsity_values = [config.text_encoder_sparsity, config.transformer_sparsity, config.vae_sparsity]
+        sparsity_values = [s for s in sparsity_values if s > 0]  # Only non-zero sparsities
+        avg_sparsity = sum(sparsity_values) / len(sparsity_values) if sparsity_values else 0.0
+        
+        return PruningMetrics(
+            original_parameters=original_params,
+            pruned_parameters=pruned_params,
+            parameter_reduction=parameter_reduction,
+            original_memory_gb=original_memory,
+            pruned_memory_gb=pruned_memory,
+            memory_reduction=memory_reduction,
+            inference_time_seconds=self._measure_inference_time(pruned_model),
+            memory_peak_gb=pruned_memory,
+            quality_score=self.quality_evaluator.evaluate_model_quality(pruned_model),
+            layers_removed=layers_removed,
+            attention_heads_removed=attention_heads_removed,
+            sparsity_applied=avg_sparsity
+        )
+    
+    def _compute_model_metrics(self, model: torch.nn.Module) -> Dict[str, Any]:
+        """Compute original model metrics for comparison."""
+        total_params = sum(p.numel() for p in model.parameters())
+        memory_estimate = self.memory_utils.estimate_model_memory(model)
+        
+        return {
+            'total_parameters': total_params,
+            'memory_gb': memory_estimate,
+            'model_size_mb': total_params * 4 / (1024 * 1024)  # Assuming float32
+        }
+    
+    def print_analysis_results(self, analysis: ModelAnalysis):
+        """Print model analysis results."""
+        print("\n" + "="*50)
+        print("MODEL ANALYSIS RESULTS")
+        print("="*50)
+        
+        print(f"Total parameters: {analysis.total_parameters:,} ({analysis.total_parameters/1e9:.2f}B)")
+        
+        print(f"\nMemory usage:")
+        for component, memory in analysis.memory_usage.items():
+            print(f"  {component}: {memory:.2f} GB")
+        
+        print(f"\nText encoder:")
+        print(f"  Layers: {analysis.text_encoder['num_layers']}")
+        print(f"  Hidden size: {analysis.text_encoder['hidden_size']}")
+        print(f"  Attention heads: {analysis.text_encoder['num_attention_heads']}")
+        
+        print(f"\nTransformer:")
+        print(f"  Layers: {analysis.transformer['num_layers']}")
+        print(f"  Attention heads: {analysis.transformer['num_attention_heads']}")
+        print(f"  Head dimension: {analysis.transformer['attention_head_dim']}")
+        
+        print(f"\nVAE:")
+        print(f"  Parameters: {analysis.vae['num_parameters']:,}")
+        print(f"  Latent dim: {analysis.vae['latent_dim']}")
+        
+        print("="*50)
+    
+    def print_pruning_results(self, result: PruningResult):
+        """Print pruning operation results."""
+        if not result.success:
+            print(f"\n❌ Pruning failed: {result.error_message}")
+            return
+        
+        metrics = result.metrics
+        if metrics is None:
+            print("\n✅ Pruning completed successfully!")
+            return
+        
+        print("\n" + "="*50)
+        print("PRUNING RESULTS")
+        print("="*50)
+        
+        print(f"Parameters:")
+        print(f"  Original: {metrics.original_parameters:,} ({metrics.original_parameters/1e9:.2f}B)")
+        print(f"  Pruned: {metrics.pruned_parameters:,} ({metrics.pruned_parameters/1e9:.2f}B)")
+        print(f"  Reduction: {metrics.parameter_reduction*100:.1f}%")
+        
+        print(f"\nMemory Usage:")
+        print(f"  Original: {metrics.original_memory_gb:.2f} GB")
+        print(f"  Pruned: {metrics.pruned_memory_gb:.2f} GB")
+        print(f"  Reduction: {metrics.memory_reduction*100:.1f}%")
+        
+        print(f"\nQuality Score: {metrics.quality_score:.3f}")
+        print(f"Layers Removed: {metrics.layers_removed}")
+        print(f"Attention Heads Removed: {metrics.attention_heads_removed}")
+        
+        print("="*50)
+
+
+def create_pruning_config_from_args(args) -> PruningConfig:
+    """Create pruning configuration from command line arguments."""
+    # Start with preset if provided
+    if args.preset:
+        presets = create_pruning_presets()
+        config = presets[args.preset]
+    else:
+        # Create custom configuration
+        config = PruningConfig()
+    
+    # Override with command line arguments
+    config.strategy = PruningStrategy(args.strategy)
+    config.method = PruningMethod(args.method)
+    
+    # Structured pruning options
+    if args.text_encoder_layers:
+        config.text_encoder_layers_to_remove = args.text_encoder_layers
+    if args.transformer_layers:
+        config.transformer_layers_to_remove = args.transformer_layers
+    if args.attention_heads:
+        config.attention_heads_to_remove = parse_attention_heads(args.attention_heads)
+    
+    # Unstructured pruning options
+    if args.text_encoder_sparsity > 0:
+        config.text_encoder_sparsity = args.text_encoder_sparsity
+    if args.transformer_sparsity > 0:
+        config.transformer_sparsity = args.transformer_sparsity
+    if args.vae_sparsity > 0:
+        config.vae_sparsity = args.vae_sparsity
+    
+    # Progressive pruning options
+    config.progressive_steps = args.progressive_steps
+    config.evaluation_interval = args.evaluation_interval
+    
+    # Memory and quality options
+    if args.target_memory:
+        config.target_memory_gb = args.target_memory
+    config.max_quality_loss = args.max_quality_loss
+    
+    # Architecture preservation
+    config.preserve_architecture = args.preserve_architecture
+    
+    # Data type options
+    config.model_dtype = args.model_dtype
+    config.use_mixed_precision = args.use_mixed_precision
+    
+    return config
+
+
+def parse_attention_heads(heads_str: str) -> dict:
+    """Parse attention heads string into dictionary."""
+    heads_dict = {}
+    
+    # Format: "layer_idx:head1,head2;layer_idx:head3,head4"
+    for layer_spec in heads_str.split(';'):
+        if ':' in layer_spec:
+            layer_idx, heads = layer_spec.split(':', 1)
+            layer_idx = int(layer_idx)
+            heads_list = [int(h) for h in heads.split(',')]
+            heads_dict[layer_idx] = heads_list
+    
+    return heads_dict
+
+
+def print_pruning_config(config: PruningConfig):
+    """Print the pruning configuration."""
+    print("\n" + "="*50)
+    print("PRUNING CONFIGURATION")
+    print("="*50)
+    print(f"Strategy: {config.strategy.value}")
+    print(f"Method: {config.method.value}")
+    
+    if config.text_encoder_layers_to_remove:
+        print(f"Text encoder layers to remove: {config.text_encoder_layers_to_remove}")
+    if config.transformer_layers_to_remove:
+        print(f"Transformer layers to remove: {config.transformer_layers_to_remove}")
+    if config.attention_heads_to_remove:
+        print(f"Attention heads to remove: {config.attention_heads_to_remove}")
+    
+    print(f"Text encoder sparsity: {config.text_encoder_sparsity*100:.1f}%")
+    print(f"Transformer sparsity: {config.transformer_sparsity*100:.1f}%")
+    print(f"VAE sparsity: {config.vae_sparsity*100:.1f}%")
+    
+    if config.target_memory_gb:
+        print(f"Target memory: {config.target_memory_gb:.1f} GB")
+    print(f"Max quality loss: {config.max_quality_loss*100:.1f}%")
+    print("="*50)
+
+
+def list_presets():
+    """List available pruning presets."""
+    presets = create_pruning_presets()
+    descriptions = get_preset_descriptions()
+    
+    print("\nAvailable Pruning Presets:")
+    print("="*50)
+    
+    for name, config in presets.items():
+        description = descriptions.get(name, "No description available")
+        print(f"\n{name.upper()}:")
+        print(f"  Description: {description}")
+        print(f"  Strategy: {config.strategy.value}")
+        print(f"  Target memory: {config.target_memory_gb:.1f} GB")
+        print(f"  Max quality loss: {config.max_quality_loss*100:.1f}%")
+        print(f"  Text encoder sparsity: {config.text_encoder_sparsity*100:.1f}%")
+        print(f"  Transformer sparsity: {config.transformer_sparsity*100:.1f}%")
+        print(f"  VAE sparsity: {config.vae_sparsity*100:.1f}%")
+    
+    print("="*50)
+
+
+def main():
+    """Main entry point for the unified pruning system."""
+    parser = argparse.ArgumentParser(
+        description="Unified Qwen-Image Model Pruning System",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Basic pruning with preset
+  python unified_pruner.py --model_path ../qwen-image-model --preset aggressive
+
+  # Custom pruning configuration
+  python unified_pruner.py --model_path ../qwen-image-model --text_encoder_sparsity 0.3 --transformer_sparsity 0.4
+
+  # Target memory optimization
+  python unified_pruner.py --model_path ../qwen-image-model --target_memory 4.0
+
+  # Analyze model only
+  python unified_pruner.py --model_path ../qwen-image-model --analyze_only
+
+  # List available presets
+  python unified_pruner.py --list_presets
+        """
+    )
+    
+    # Model and output options
+    parser.add_argument("--model_path", default="../qwen-image-model", 
+                       help="Path to Qwen-Image model")
+    parser.add_argument("--output_path", default="../qwen-image-model-pruned", 
+                       help="Output path for pruned model")
+    
+    # Pruning strategy options
+    parser.add_argument("--preset", choices=list(create_pruning_presets().keys()),
+                       help="Use a predefined pruning preset")
+    parser.add_argument("--strategy", choices=["structured", "unstructured", "hybrid", "progressive"],
+                       default="hybrid", help="Pruning strategy")
+    parser.add_argument("--method", choices=["magnitude", "gradient", "activation", "taylor", "snip", "grasp"],
+                       default="magnitude", help="Pruning method")
+    
+    # Structured pruning options
+    parser.add_argument("--text_encoder_layers", type=int, nargs="+",
+                       help="Text encoder layers to remove (indices)")
+    parser.add_argument("--transformer_layers", type=int, nargs="+",
+                       help="Transformer layers to remove (indices)")
+    parser.add_argument("--attention_heads", type=str,
+                       help="Attention heads to remove (format: 'layer_idx:head1,head2;layer_idx:head3,head4')")
+    
+    # Unstructured pruning options
+    parser.add_argument("--text_encoder_sparsity", type=float, default=0.0,
+                       help="Text encoder sparsity (0.0-1.0)")
+    parser.add_argument("--transformer_sparsity", type=float, default=0.0,
+                       help="Transformer sparsity (0.0-1.0)")
+    parser.add_argument("--vae_sparsity", type=float, default=0.0,
+                       help="VAE sparsity (0.0-1.0)")
+    
+    # Progressive pruning options
+    parser.add_argument("--progressive_steps", type=int, default=5,
+                       help="Number of progressive pruning steps")
+    parser.add_argument("--evaluation_interval", type=int, default=1,
+                       help="Evaluation interval for progressive pruning")
+    
+    # Memory and quality options
+    parser.add_argument("--target_memory", type=float,
+                       help="Target memory usage in GB")
+    parser.add_argument("--max_quality_loss", type=float, default=0.15,
+                       help="Maximum acceptable quality loss (0.0-1.0)")
+    
+    # Analysis and utility options
+    parser.add_argument("--analyze_only", action="store_true",
+                       help="Only analyze the model, don't prune")
+    parser.add_argument("--list_presets", action="store_true",
+                       help="List available pruning presets")
+    parser.add_argument("--preserve_architecture", action="store_true", default=True,
+                       help="Preserve model architecture during pruning (default: True)")
+    
+    # Data type options
+    parser.add_argument("--model_dtype", choices=["float32", "float16", "bfloat16"], default="float32",
+                       help="Model data type (default: float32)")
+    parser.add_argument("--use_mixed_precision", action="store_true",
+                       help="Enable mixed precision training/inference")
+    
+    parser.add_argument("--verbose", "-v", action="store_true",
+                       help="Enable verbose logging")
+    
+    args = parser.parse_args()
+    
+    # Setup logging
+    setup_logger(verbose=args.verbose)
+    logger = get_logger()
+    
+    # Handle special commands
+    if args.list_presets:
+        list_presets()
+        return 0
+    
+    # Validate model path
+    if not os.path.exists(args.model_path):
+        print(f"Error: Model path '{args.model_path}' does not exist")
+        return 1
+    
+    # Initialize memory utils
+    memory_utils = MemoryUtils()
+    memory_utils.print_memory_usage("Initial")
+    
+    try:
+        # Initialize unified pruner
+        pruner = UnifiedPruner(args.model_path)
+        
+        if args.analyze_only:
+            # Only analyze the model
+            print("Analyzing model structure...")
+            analysis = pruner.analyze_model()
+            pruner.print_analysis_results(analysis)
+            return 0
+        
+        # Create pruning configuration
+        config = create_pruning_config_from_args(args)
+        
+        # Print configuration
+        print_pruning_config(config)
+        
+        # Perform pruning
+        print("Starting unified model pruning...")
+        result = pruner.prune_model(config, args.output_path)
+        
+        # Print results
+        pruner.print_pruning_results(result)
+        
+        if result.success:
+            print(f"\n✅ Pruning completed successfully!")
+            print(f"Pruned model saved to: {args.output_path}")
+        else:
+            print(f"\n❌ Pruning failed: {result.error_message}")
+            return 1
+        
+        # Print final memory usage
+        memory_utils.print_memory_usage("Final")
+        
+        return 0
+        
+    except Exception as e:
+        logger.error(f"Error: {e}")
+        import traceback
+        traceback.print_exc()
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
