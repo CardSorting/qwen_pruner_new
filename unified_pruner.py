@@ -611,45 +611,105 @@ class UnifiedPruner(LoggerMixin):
         """Apply magnitude-based pruning to a module."""
         for name, param in module.named_parameters():
             if param.dim() > 1:  # Only prune multi-dimensional parameters
-                # Calculate threshold
-                flat_param = param.data.flatten()
-                threshold = torch.quantile(torch.abs(flat_param), sparsity)
-                
-                # Create mask
-                mask = torch.abs(param.data) > threshold
-                
-                # Apply mask
-                param.data *= mask.float()
+                try:
+                    # Calculate threshold using efficient method for large tensors
+                    flat_param = param.data.flatten()
+                    
+                    # For very large tensors, use sampling to estimate threshold
+                    if flat_param.numel() > 1000000:  # 1M parameters
+                        self.log_debug(f"Large tensor detected ({flat_param.numel()} params), using sampling for threshold calculation")
+                        # Sample a subset for threshold calculation
+                        sample_size = min(100000, flat_param.numel())
+                        indices = torch.randperm(flat_param.numel())[:sample_size]
+                        sample = torch.abs(flat_param[indices])
+                        threshold = torch.quantile(sample, sparsity)
+                    else:
+                        # Use full tensor for smaller tensors
+                        threshold = torch.quantile(torch.abs(flat_param), sparsity)
+                    
+                    # Create mask
+                    mask = torch.abs(param.data) > threshold
+                    
+                    # Apply mask
+                    param.data *= mask.float()
+                    
+                    # Count pruned parameters
+                    pruned_count = (~mask).sum().item()
+                    total_count = mask.numel()
+                    actual_sparsity = pruned_count / total_count
+                    self.log_debug(f"Pruned {pruned_count}/{total_count} parameters ({actual_sparsity*100:.1f}% sparsity)")
+                    
+                except Exception as e:
+                    self.log_warning(f"Failed to prune parameter {name}: {e}")
+                    # Fallback: simple threshold-based pruning
+                    try:
+                        abs_param = torch.abs(param.data)
+                        threshold = abs_param.mean() * 0.1  # Simple threshold
+                        mask = abs_param > threshold
+                        param.data *= mask.float()
+                        self.log_debug(f"Applied fallback pruning to {name}")
+                    except Exception as e2:
+                        self.log_warning(f"Fallback pruning also failed for {name}: {e2}")
     
     def _gradient_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply gradient-based pruning to a module."""
         for name, param in module.named_parameters():
             if param.dim() > 1 and param.grad is not None:
-                # Use gradient magnitude as importance
-                importance = torch.abs(param.grad.data)
-                flat_importance = importance.flatten()
-                threshold = torch.quantile(flat_importance, sparsity)
-                
-                # Create mask
-                mask = importance > threshold
-                
-                # Apply mask
-                param.data *= mask.float()
+                try:
+                    # Use gradient magnitude as importance
+                    importance = torch.abs(param.grad.data)
+                    flat_importance = importance.flatten()
+                    
+                    # For very large tensors, use sampling
+                    if flat_importance.numel() > 1000000:
+                        self.log_debug(f"Large gradient tensor detected ({flat_importance.numel()} params), using sampling")
+                        sample_size = min(100000, flat_importance.numel())
+                        indices = torch.randperm(flat_importance.numel())[:sample_size]
+                        sample = flat_importance[indices]
+                        threshold = torch.quantile(sample, sparsity)
+                    else:
+                        threshold = torch.quantile(flat_importance, sparsity)
+                    
+                    # Create mask
+                    mask = importance > threshold
+                    
+                    # Apply mask
+                    param.data *= mask.float()
+                    
+                except Exception as e:
+                    self.log_warning(f"Failed to apply gradient-based pruning to {name}: {e}")
+                    # Fallback to magnitude-based pruning
+                    self._magnitude_based_pruning(module, sparsity)
     
     def _activation_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply activation-based pruning to a module."""
         for name, param in module.named_parameters():
             if param.dim() > 1:
-                # Use parameter magnitude as proxy for activation importance
-                importance = torch.abs(param.data)
-                flat_importance = importance.flatten()
-                threshold = torch.quantile(flat_importance, sparsity)
-                
-                # Create mask
-                mask = importance > threshold
-                
-                # Apply mask
-                param.data *= mask.float()
+                try:
+                    # Use parameter magnitude as proxy for activation importance
+                    importance = torch.abs(param.data)
+                    flat_importance = importance.flatten()
+                    
+                    # For very large tensors, use sampling
+                    if flat_importance.numel() > 1000000:
+                        self.log_debug(f"Large activation tensor detected ({flat_importance.numel()} params), using sampling")
+                        sample_size = min(100000, flat_importance.numel())
+                        indices = torch.randperm(flat_importance.numel())[:sample_size]
+                        sample = flat_importance[indices]
+                        threshold = torch.quantile(sample, sparsity)
+                    else:
+                        threshold = torch.quantile(flat_importance, sparsity)
+                    
+                    # Create mask
+                    mask = importance > threshold
+                    
+                    # Apply mask
+                    param.data *= mask.float()
+                    
+                except Exception as e:
+                    self.log_warning(f"Failed to apply activation-based pruning to {name}: {e}")
+                    # Fallback to magnitude-based pruning
+                    self._magnitude_based_pruning(module, sparsity)
     
     def _create_step_config(self, base_config: PruningConfig, step: int) -> PruningConfig:
         """Create configuration for a specific progressive step."""

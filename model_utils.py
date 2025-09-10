@@ -140,32 +140,48 @@ class ModelLoader(LoggerMixin):
         
         # Method 3: Try loading with transformers library (if available)
         try:
-            from transformers import AutoModel, AutoConfig
+            from transformers import AutoModel, AutoConfig, AutoModelForCausalLM, AutoModelForVision2Seq
             self.log_debug("Attempting to load with transformers library...")
             
             # First check if there's a config file
             config_path = os.path.join(model_path, "config.json")
             if os.path.exists(config_path):
                 self.log_debug("Found config.json, loading with transformers")
-                model = AutoModel.from_pretrained(
-                    model_path,
-                    torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                    local_files_only=kwargs.get('local_files_only', True),
-                    use_safetensors=kwargs.get('use_safetensors', True)
-                )
-                self.log_info("Loaded model using transformers library")
-                return model
+                
+                # Try different model classes for multimodal models
+                model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
+                
+                for model_class in model_classes:
+                    try:
+                        model = model_class.from_pretrained(
+                            model_path,
+                            torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                            local_files_only=kwargs.get('local_files_only', True),
+                            use_safetensors=kwargs.get('use_safetensors', True)
+                        )
+                        self.log_info(f"Loaded model using {model_class.__name__}")
+                        return model
+                    except Exception as e:
+                        self.log_debug(f"Failed to load with {model_class.__name__}: {e}")
+                        continue
             else:
                 self.log_debug("No config.json found, trying direct loading")
                 # Try loading without config
-                model = AutoModel.from_pretrained(
-                    model_path,
-                    torch_dtype=kwargs.get('torch_dtype', torch.float32),
-                    local_files_only=kwargs.get('local_files_only', True),
-                    use_safetensors=kwargs.get('use_safetensors', True)
-                )
-                self.log_info("Loaded model using transformers library (no config)")
-                return model
+                model_classes = [AutoModel, AutoModelForCausalLM, AutoModelForVision2Seq]
+                
+                for model_class in model_classes:
+                    try:
+                        model = model_class.from_pretrained(
+                            model_path,
+                            torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                            local_files_only=kwargs.get('local_files_only', True),
+                            use_safetensors=kwargs.get('use_safetensors', True)
+                        )
+                        self.log_info(f"Loaded model using {model_class.__name__} (no config)")
+                        return model
+                    except Exception as e:
+                        self.log_debug(f"Failed to load with {model_class.__name__}: {e}")
+                        continue
         except ImportError:
             self.log_debug("Transformers library not available")
         except Exception as e:
@@ -213,6 +229,7 @@ class ModelLoader(LoggerMixin):
             self.log_debug(f"Diffusers loading failed: {e}")
         
         # Method 5: Try loading individual components from diffusion model
+        # Skip this if we already have a working model loaded
         try:
             self.log_debug("Attempting to load individual components from diffusion model...")
             
@@ -222,6 +239,22 @@ class ModelLoader(LoggerMixin):
                 component_path = os.path.join(model_path, component_dir)
                 if os.path.exists(component_path):
                     self.log_debug(f"Found {component_dir} component directory")
+                    
+                    # Skip loading individual components if they're not recognized
+                    # This prevents the "Unrecognized model" error
+                    config_path = os.path.join(component_path, "config.json")
+                    if os.path.exists(config_path):
+                        try:
+                            import json
+                            with open(config_path, 'r') as f:
+                                config = json.load(f)
+                            model_type = config.get('model_type', '')
+                            if model_type not in ['qwen2_5_vl', 'qwen2_5_vl_text']:
+                                self.log_debug(f"Skipping {component_dir} - unrecognized model type: {model_type}")
+                                continue
+                        except Exception:
+                            self.log_debug(f"Could not read config for {component_dir}, skipping")
+                            continue
                     
                     # Try loading the component with transformers
                     try:
@@ -235,6 +268,23 @@ class ModelLoader(LoggerMixin):
                         return component_model
                     except Exception as e:
                         self.log_debug(f"Failed to load {component_dir} with transformers: {e}")
+                        # Try loading as a generic model if AutoModel fails
+                        try:
+                            from transformers import AutoModelForCausalLM, AutoModelForVision2Seq
+                            # Try different model types
+                            for model_class in [AutoModelForCausalLM, AutoModelForVision2Seq]:
+                                try:
+                                    component_model = model_class.from_pretrained(
+                                        component_path,
+                                        torch_dtype=kwargs.get('torch_dtype', torch.float32),
+                                        local_files_only=kwargs.get('local_files_only', True)
+                                    )
+                                    self.log_info(f"Loaded {component_dir} component using {model_class.__name__}")
+                                    return component_model
+                                except Exception:
+                                    continue
+                        except Exception as e2:
+                            self.log_debug(f"Failed to load {component_dir} with alternative methods: {e2}")
             
             self.log_debug("No individual components could be loaded")
         except Exception as e:
