@@ -676,6 +676,14 @@ class UnifiedPruner(LoggerMixin):
     
     def _magnitude_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply magnitude-based pruning to a module."""
+        # Check if module is on CPU and use CPU-based pruning
+        first_param = next(module.parameters(), None)
+        if first_param is not None and first_param.device.type == 'cpu':
+            self.log_info(f"Module is on CPU, using CPU-based magnitude pruning")
+            self._cpu_based_pruning(module, sparsity, "magnitude")
+            return
+        
+        # GPU-based pruning (original logic)
         for name, param in module.named_parameters():
             if param.dim() > 1:  # Only prune multi-dimensional parameters
                 try:
@@ -707,8 +715,61 @@ class UnifiedPruner(LoggerMixin):
                     except Exception as e2:
                         self.log_warning(f"Fallback pruning also failed for {name}: {e2}")
     
+    def _cpu_based_pruning(self, module: nn.Module, sparsity: float, method: str):
+        """Apply CPU-based pruning directly on CPU-loaded models."""
+        self.log_info(f"Applying CPU-based {method} pruning with {sparsity*100:.1f}% sparsity")
+        
+        total_pruned = 0
+        total_params = 0
+        
+        for name, param in module.named_parameters():
+            if param.dim() > 1:  # Only prune multi-dimensional parameters
+                try:
+                    param_total = param.numel()
+                    total_params += param_total
+                    
+                    # Calculate threshold using sampling
+                    sample_size = min(50000, param_total)  # 50K sample for CPU
+                    indices = torch.randperm(param_total)[:sample_size]
+                    sample = torch.abs(param.data.flatten()[indices])
+                    threshold = torch.quantile(sample, sparsity)
+                    
+                    # Clear sample immediately
+                    del sample, indices
+                    
+                    # Apply pruning directly on CPU
+                    flat_param = param.data.flatten()
+                    mask = torch.abs(flat_param) > threshold
+                    flat_param *= mask.float()
+                    
+                    # Count pruned parameters
+                    param_pruned = (~mask).sum().item()
+                    total_pruned += param_pruned
+                    
+                    # Clean up
+                    del flat_param, mask
+                    
+                    self.log_debug(f"CPU pruned {name}: {param_pruned}/{param_total} parameters ({param_pruned/param_total*100:.1f}% sparsity)")
+                    
+                except Exception as e:
+                    self.log_warning(f"Failed to prune parameter {name} on CPU: {e}")
+        
+        if total_params > 0:
+            actual_sparsity = total_pruned / total_params
+            self.log_info(f"CPU-based pruning completed: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        else:
+            self.log_warning("No parameters were pruned on CPU")
+    
     def _gradient_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply gradient-based pruning to a module."""
+        # Check if module is on CPU and use CPU-based pruning
+        first_param = next(module.parameters(), None)
+        if first_param is not None and first_param.device.type == 'cpu':
+            self.log_info(f"Module is on CPU, using CPU-based gradient pruning")
+            self._cpu_based_pruning(module, sparsity, "gradient")
+            return
+        
+        # GPU-based pruning (original logic)
         for name, param in module.named_parameters():
             if param.dim() > 1 and param.grad is not None:
                 try:
@@ -753,6 +814,14 @@ class UnifiedPruner(LoggerMixin):
     
     def _activation_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply activation-based pruning to a module."""
+        # Check if module is on CPU and use CPU-based pruning
+        first_param = next(module.parameters(), None)
+        if first_param is not None and first_param.device.type == 'cpu':
+            self.log_info(f"Module is on CPU, using CPU-based activation pruning")
+            self._cpu_based_pruning(module, sparsity, "activation")
+            return
+        
+        # GPU-based pruning (original logic)
         for name, param in module.named_parameters():
             if param.dim() > 1:
                 try:
