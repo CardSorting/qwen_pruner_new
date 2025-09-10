@@ -55,6 +55,104 @@ python unified_pruner.py --model_path /path/to/model --analyze_only --use_dummy_
 - **memory_optimized**: Optimized for minimal memory usage
 - **progressive**: Step-by-step pruning with quality monitoring
 
+## Model Setup
+
+### Downloading Models from CivitAI
+
+To use this pruning system, you'll need to download Qwen-Image models and place them in the correct directory structure.
+
+#### 1. Create Model Directory
+```bash
+mkdir -p ./model
+```
+
+#### 2. Download from CivitAI using wget
+You can download models directly from CivitAI using their API. Here's an example:
+
+```bash
+# Download a Qwen-Image model from CivitAI
+wget -O ./model/model.safetensors "https://civitai.com/api/download/models/324692?type=Model&format=SafeTensor&size=pruned&fp=fp16"
+
+# Or download with curl if wget is not available
+curl -L -o ./model/model.safetensors "https://civitai.com/api/download/models/324692?type=Model&format=SafeTensor&size=pruned&fp=fp16"
+```
+
+#### 3. Alternative: Manual Download from CivitAI
+1. Visit [CivitAI](https://civitai.com) and search for Qwen-Image models
+2. Find the model you want and copy the download URL
+3. Use wget or curl to download directly:
+   ```bash
+   # Replace MODEL_ID with the actual model ID from CivitAI
+   wget -O ./model/model.safetensors "https://civitai.com/api/download/models/MODEL_ID?type=Model&format=SafeTensor&size=pruned&fp=fp16"
+   ```
+
+#### 4. Alternative: Download with Hugging Face CLI
+```bash
+# Install huggingface-hub if not already installed
+pip install huggingface-hub
+
+# Download model to the correct path
+huggingface-cli download --local-dir ./model Qwen/Qwen2-VL-2B-Instruct
+```
+
+#### 5. Verify Model Structure
+```bash
+# Check if model files are in the correct location
+ls -la ./model/
+
+# Test model loading
+python unified_pruner.py --model_path ./model --analyze_only
+```
+
+#### 6. Supported Model Formats
+The system supports various model formats:
+- **Safetensors** (`.safetensors`) - Recommended for safety and performance
+- **PyTorch** (`.pt`, `.pth`) - Standard PyTorch model files
+- **Hugging Face** - Models from Hugging Face Hub
+- **Diffusion models** - Models compatible with diffusers library
+
+#### 7. Model Directory Structure
+Your model directory should look like this:
+```
+./model/
+├── model.safetensors          # Main model weights
+├── config.json               # Model configuration
+├── tokenizer.json            # Tokenizer configuration (if applicable)
+├── tokenizer_config.json     # Tokenizer settings (if applicable)
+└── other_model_files...      # Additional model files
+```
+
+#### 8. Using Downloaded Models
+Once your model is in place, you can use it with the pruning system:
+```bash
+# Analyze the model structure
+python unified_pruner.py --model_path ./model --analyze_only
+
+# Prune with a preset
+python unified_pruner.py --model_path ./model --preset balanced
+```
+
+#### 9. CivitAI Download URL Format
+CivitAI download URLs follow this pattern:
+```
+https://civitai.com/api/download/models/{MODEL_ID}?type=Model&format={FORMAT}&size={SIZE}&fp={PRECISION}
+```
+
+Where:
+- `MODEL_ID`: The unique identifier for the model on CivitAI
+- `FORMAT`: `SafeTensor`, `PickleTensor`, or `Other`
+- `SIZE`: `pruned`, `full`, or specific size variant
+- `PRECISION`: `fp16`, `fp32`, or `bf16`
+
+Example for different formats:
+```bash
+# Download as SafeTensor format
+wget -O ./model/model.safetensors "https://civitai.com/api/download/models/324692?type=Model&format=SafeTensor&size=pruned&fp=fp16"
+
+# Download as PickleTensor format
+wget -O ./model/model.pt "https://civitai.com/api/download/models/324692?type=Model&format=PickleTensor&size=pruned&fp=fp16"
+```
+
 ## Advanced Memory Management
 
 ### GPU Memory Management
