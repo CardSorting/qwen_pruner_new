@@ -836,18 +836,25 @@ class UnifiedPruner(LoggerMixin):
             print(f"  {component}: {memory:.2f} GB")
         
         print(f"\nText encoder:")
-        print(f"  Layers: {analysis.text_encoder.get('num_layers', 'N/A')}")
-        print(f"  Hidden size: {analysis.text_encoder.get('hidden_size', 'N/A')}")
-        print(f"  Attention heads: {analysis.text_encoder.get('num_attention_heads', 'N/A')}")
+        text_encoder_estimated = analysis.text_encoder.get('estimated', False)
+        print(f"  Layers: {analysis.text_encoder.get('num_layers', 'N/A')}{' (estimated)' if text_encoder_estimated else ''}")
+        print(f"  Hidden size: {analysis.text_encoder.get('hidden_size', 'N/A')}{' (estimated)' if text_encoder_estimated else ''}")
+        print(f"  Attention heads: {analysis.text_encoder.get('num_attention_heads', 'N/A')}{' (estimated)' if text_encoder_estimated else ''}")
         
         print(f"\nTransformer:")
-        print(f"  Layers: {analysis.transformer.get('num_layers', 'N/A')}")
-        print(f"  Attention heads: {analysis.transformer.get('num_attention_heads', 'N/A')}")
-        print(f"  Head dimension: {analysis.transformer.get('attention_head_dim', 'N/A')}")
+        transformer_estimated = analysis.transformer.get('estimated', False)
+        print(f"  Layers: {analysis.transformer.get('num_layers', 'N/A')}{' (estimated)' if transformer_estimated else ''}")
+        print(f"  Attention heads: {analysis.transformer.get('num_attention_heads', 'N/A')}{' (estimated)' if transformer_estimated else ''}")
+        print(f"  Head dimension: {analysis.transformer.get('attention_head_dim', 'N/A')}{' (estimated)' if transformer_estimated else ''}")
         
         print(f"\nVAE:")
-        print(f"  Parameters: {analysis.vae.get('num_parameters', 'N/A'):,}" if isinstance(analysis.vae.get('num_parameters'), int) else f"  Parameters: {analysis.vae.get('num_parameters', 'N/A')}")
-        print(f"  Latent dim: {analysis.vae.get('latent_dim', 'N/A')}")
+        vae_estimated = analysis.vae.get('estimated', False)
+        vae_params = analysis.vae.get('num_parameters', 'N/A')
+        if isinstance(vae_params, int):
+            print(f"  Parameters: {vae_params:,}{' (estimated)' if vae_estimated else ''}")
+        else:
+            print(f"  Parameters: {vae_params}{' (estimated)' if vae_estimated else ''}")
+        print(f"  Latent dim: {analysis.vae.get('latent_dim', 'N/A')}{' (estimated)' if vae_estimated else ''}")
         
         print("="*50)
     

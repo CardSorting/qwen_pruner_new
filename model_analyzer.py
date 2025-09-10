@@ -71,12 +71,8 @@ class ModelAnalyzer(LoggerMixin):
         
         if text_encoder is None:
             self.log_warning("Text encoder not found in model")
-            # Debug: show model structure
-            self.log_debug("Model structure:")
-            for name, module in model.named_modules():
-                if len(name.split('.')) <= 2:  # Only show top-level modules
-                    self.log_debug(f"  {name}: {type(module).__name__}")
-            return {'found': False, 'num_layers': 0, 'hidden_size': 0, 'num_attention_heads': 0}
+            # Try to get basic info from the overall model
+            return self._get_basic_model_info(model, 'text_encoder')
         
         # Analyze structure
         layers = list(text_encoder.children())
@@ -108,7 +104,7 @@ class ModelAnalyzer(LoggerMixin):
         
         if transformer is None:
             self.log_warning("Transformer not found in model")
-            return {'found': False, 'num_layers': 0, 'num_attention_heads': 0, 'attention_head_dim': 0}
+            return self._get_basic_model_info(model, 'transformer')
         
         # Analyze structure
         layers = list(transformer.children())
@@ -140,7 +136,7 @@ class ModelAnalyzer(LoggerMixin):
         
         if vae is None:
             self.log_warning("VAE not found in model")
-            return {'found': False, 'num_parameters': 0, 'latent_dim': 0}
+            return self._get_basic_model_info(model, 'vae')
         
         # Analyze structure
         num_parameters = sum(p.numel() for p in vae.parameters())
@@ -158,16 +154,76 @@ class ModelAnalyzer(LoggerMixin):
     
     def _find_component(self, model: torch.nn.Module, possible_names: List[str]) -> Optional[torch.nn.Module]:
         """Find a component in the model by name."""
-        for name, module in model.named_modules():
-            if any(possible_name in name.lower() for possible_name in possible_names):
-                return module
-        
-        # Try direct attribute access
+        # First, try direct attribute access (for diffusion models)
         for name in possible_names:
             if hasattr(model, name):
-                return getattr(model, name)
+                component = getattr(model, name)
+                self.log_debug(f"Found component '{name}' as direct attribute")
+                return component
+        
+        # Then try named_modules search
+        for name, module in model.named_modules():
+            if any(possible_name in name.lower() for possible_name in possible_names):
+                self.log_debug(f"Found component '{name}' in named_modules")
+                return module
+        
+        # For diffusion models, try to find components in the pipeline
+        if hasattr(model, 'components'):
+            for name in possible_names:
+                if name in model.components:
+                    component = model.components[name]
+                    self.log_debug(f"Found component '{name}' in pipeline components")
+                    return component
+        
+        # Try to find by class name patterns
+        for name, module in model.named_modules():
+            module_class = type(module).__name__.lower()
+            if any(possible_name in module_class for possible_name in possible_names):
+                self.log_debug(f"Found component by class name '{module_class}'")
+                return module
         
         return None
+    
+    def _get_basic_model_info(self, model: torch.nn.Module, component_type: str) -> Dict[str, Any]:
+        """Get basic model information when specific components aren't found."""
+        self.log_debug(f"Getting basic model info for {component_type}")
+        
+        # Show model structure for debugging
+        self.log_debug("Model structure:")
+        for name, module in model.named_modules():
+            if len(name.split('.')) <= 2:  # Only show top-level modules
+                self.log_debug(f"  {name}: {type(module).__name__}")
+        
+        # Get basic info from the overall model
+        total_params = sum(p.numel() for p in model.parameters())
+        num_modules = len(list(model.modules()))
+        
+        # Estimate component info based on model type
+        if component_type == 'text_encoder':
+            return {
+                'found': False,
+                'num_layers': num_modules // 4,  # Rough estimate
+                'hidden_size': 768,  # Common default
+                'num_attention_heads': 12,  # Common default
+                'estimated': True
+            }
+        elif component_type == 'transformer':
+            return {
+                'found': False,
+                'num_layers': num_modules // 3,  # Rough estimate
+                'num_attention_heads': 8,  # Common default
+                'attention_head_dim': 64,  # Common default
+                'estimated': True
+            }
+        elif component_type == 'vae':
+            return {
+                'found': False,
+                'num_parameters': total_params // 10,  # Rough estimate
+                'latent_dim': 4,  # Common default
+                'estimated': True
+            }
+        
+        return {'found': False, 'estimated': True}
     
     def _estimate_memory_usage(self, model: torch.nn.Module) -> Dict[str, float]:
         """Estimate memory usage for different components."""
