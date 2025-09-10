@@ -901,9 +901,9 @@ class UnifiedPruner(LoggerMixin):
                                 pruned_model: torch.nn.Module, 
                                 config: PruningConfig) -> PruningMetrics:
         """Compute metrics for the pruning operation."""
-        # Count parameters
+        # Count parameters (including zeroed ones for original, non-zero for pruned)
         original_params = sum(p.numel() for p in original_model.parameters())
-        pruned_params = sum(p.numel() for p in pruned_model.parameters())
+        pruned_params = sum((p != 0).sum().item() for p in pruned_model.parameters())
         parameter_reduction = (original_params - pruned_params) / original_params if original_params > 0 else 0.0
         
         # Estimate memory usage based on actual model dtype
@@ -915,10 +915,19 @@ class UnifiedPruner(LoggerMixin):
         layers_removed = len(config.text_encoder_layers_to_remove) + len(config.transformer_layers_to_remove)
         attention_heads_removed = sum(len(heads) for heads in config.attention_heads_to_remove.values())
         
-        # Calculate average sparsity applied
+        # Calculate actual sparsity achieved
+        total_original_params = sum(p.numel() for p in original_model.parameters())
+        total_zero_params = sum((p == 0).sum().item() for p in pruned_model.parameters())
+        actual_sparsity = total_zero_params / total_original_params if total_original_params > 0 else 0.0
+        
+        # Debug logging
+        self.log_debug(f"Parameter counting: Original={total_original_params:,}, Non-zero={pruned_params:,}, Zero={total_zero_params:,}")
+        self.log_debug(f"Actual sparsity achieved: {actual_sparsity*100:.2f}%")
+        
+        # Calculate average sparsity applied (use actual sparsity achieved)
         sparsity_values = [config.text_encoder_sparsity, config.transformer_sparsity, config.vae_sparsity]
         sparsity_values = [s for s in sparsity_values if s > 0]  # Only non-zero sparsities
-        avg_sparsity = sum(sparsity_values) / len(sparsity_values) if sparsity_values else 0.0
+        avg_sparsity = actual_sparsity  # Use actual sparsity achieved rather than target
         
         return PruningMetrics(
             original_parameters=original_params,
