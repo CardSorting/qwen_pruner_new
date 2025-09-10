@@ -71,7 +71,12 @@ class ModelAnalyzer(LoggerMixin):
         
         if text_encoder is None:
             self.log_warning("Text encoder not found in model")
-            return {'found': False}
+            # Debug: show model structure
+            self.log_debug("Model structure:")
+            for name, module in model.named_modules():
+                if len(name.split('.')) <= 2:  # Only show top-level modules
+                    self.log_debug(f"  {name}: {type(module).__name__}")
+            return {'found': False, 'num_layers': 0, 'hidden_size': 0, 'num_attention_heads': 0}
         
         # Analyze structure
         layers = list(text_encoder.children())
@@ -103,7 +108,7 @@ class ModelAnalyzer(LoggerMixin):
         
         if transformer is None:
             self.log_warning("Transformer not found in model")
-            return {'found': False}
+            return {'found': False, 'num_layers': 0, 'num_attention_heads': 0, 'attention_head_dim': 0}
         
         # Analyze structure
         layers = list(transformer.children())
@@ -135,7 +140,7 @@ class ModelAnalyzer(LoggerMixin):
         
         if vae is None:
             self.log_warning("VAE not found in model")
-            return {'found': False}
+            return {'found': False, 'num_parameters': 0, 'latent_dim': 0}
         
         # Analyze structure
         num_parameters = sum(p.numel() for p in vae.parameters())

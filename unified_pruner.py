@@ -836,18 +836,18 @@ class UnifiedPruner(LoggerMixin):
             print(f"  {component}: {memory:.2f} GB")
         
         print(f"\nText encoder:")
-        print(f"  Layers: {analysis.text_encoder['num_layers']}")
-        print(f"  Hidden size: {analysis.text_encoder['hidden_size']}")
-        print(f"  Attention heads: {analysis.text_encoder['num_attention_heads']}")
+        print(f"  Layers: {analysis.text_encoder.get('num_layers', 'N/A')}")
+        print(f"  Hidden size: {analysis.text_encoder.get('hidden_size', 'N/A')}")
+        print(f"  Attention heads: {analysis.text_encoder.get('num_attention_heads', 'N/A')}")
         
         print(f"\nTransformer:")
-        print(f"  Layers: {analysis.transformer['num_layers']}")
-        print(f"  Attention heads: {analysis.transformer['num_attention_heads']}")
-        print(f"  Head dimension: {analysis.transformer['attention_head_dim']}")
+        print(f"  Layers: {analysis.transformer.get('num_layers', 'N/A')}")
+        print(f"  Attention heads: {analysis.transformer.get('num_attention_heads', 'N/A')}")
+        print(f"  Head dimension: {analysis.transformer.get('attention_head_dim', 'N/A')}")
         
         print(f"\nVAE:")
-        print(f"  Parameters: {analysis.vae['num_parameters']:,}")
-        print(f"  Latent dim: {analysis.vae['latent_dim']}")
+        print(f"  Parameters: {analysis.vae.get('num_parameters', 'N/A'):,}" if isinstance(analysis.vae.get('num_parameters'), int) else f"  Parameters: {analysis.vae.get('num_parameters', 'N/A')}")
+        print(f"  Latent dim: {analysis.vae.get('latent_dim', 'N/A')}")
         
         print("="*50)
     
