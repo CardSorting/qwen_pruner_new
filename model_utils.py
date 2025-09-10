@@ -392,7 +392,7 @@ class ModelLoader(LoggerMixin):
                     class DummyQwenImageModel(nn.Module):
                         def __init__(self, state_dict):
                             super().__init__()
-                            self.state_dict = state_dict
+                            self._state_dict_data = state_dict
                             # Create parameters from state dict
                             for name, tensor in state_dict.items():
                                 self.register_parameter(name.replace('.', '_'), nn.Parameter(tensor))
@@ -576,7 +576,7 @@ class ModelSaver(LoggerMixin):
         
         # Method 1: Try saving with transformers library (if available)
         try:
-            if hasattr(model, 'save_pretrained'):
+            if hasattr(model, 'save_pretrained') and callable(getattr(model, 'save_pretrained')):
                 self.log_debug("Attempting to save with transformers library")
                 model.save_pretrained(
                     output_path,
@@ -587,6 +587,9 @@ class ModelSaver(LoggerMixin):
                 return
         except Exception as e:
             self.log_debug(f"Transformers saving failed: {e}")
+            # Check if the error is related to dict being callable
+            if "'dict' object is not callable" in str(e):
+                self.log_warning("Model has problematic dict attributes, skipping transformers save method")
         
         # Method 2: Save as PyTorch model
         try:
@@ -597,9 +600,18 @@ class ModelSaver(LoggerMixin):
             model.eval()
             self.log_debug("Model set to eval mode")
             
-            state_dict = model.state_dict()
-            self.log_debug(f"State dict type: {type(state_dict)}")
-            self.log_debug(f"State dict keys count: {len(state_dict)}")
+            # Get state dict safely
+            try:
+                state_dict = model.state_dict()
+                self.log_debug(f"State dict type: {type(state_dict)}")
+                self.log_debug(f"State dict keys count: {len(state_dict)}")
+            except Exception as e:
+                self.log_warning(f"Could not get state_dict: {e}")
+                # Try to get parameters directly
+                state_dict = {}
+                for name, param in model.named_parameters():
+                    state_dict[name] = param.data
+                self.log_debug(f"Created state dict from parameters: {len(state_dict)} keys")
             
             torch.save(state_dict, model_path)
             self.log_info("Saved model using torch.save")
