@@ -68,6 +68,18 @@ class PruningConfig:
     model_dtype: str = "float32"  # Default to float32 instead of aggressive float16
     use_mixed_precision: bool = False  # Allow mixed precision if needed
     
+    # Additional optimization options
+    enable_quantization: bool = False
+    enable_compilation: bool = False
+    enable_memory_optimization: bool = True
+    enable_inference_optimization: bool = True
+    quantization_type: str = "dynamic"  # "dynamic", "static", "mixed_precision", "bfloat16"
+    compilation_method: str = "trace"  # "trace", "script"
+    enable_gradient_checkpointing: bool = False
+    enable_attention_optimization: bool = True
+    enable_fast_math: bool = True
+    enable_module_fusion: bool = False
+    
     def to_dict(self) -> Dict[str, Any]:
         """Convert config to dictionary."""
         result = {}
@@ -165,6 +177,52 @@ def create_pruning_presets() -> Dict[str, PruningConfig]:
         max_quality_loss=0.12
     )
     
+    # Optimized preset - includes additional optimizations
+    presets['optimized'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[2, 4],
+        transformer_layers_to_remove=[1, 3],
+        attention_heads_to_remove={0: [2, 4], 1: [1, 3]},
+        text_encoder_sparsity=0.25,
+        transformer_sparsity=0.3,
+        vae_sparsity=0.15,
+        target_memory_gb=4.0,
+        max_quality_loss=0.1,
+        enable_quantization=True,
+        enable_compilation=True,
+        enable_memory_optimization=True,
+        enable_inference_optimization=True,
+        quantization_type="dynamic",
+        compilation_method="trace",
+        enable_attention_optimization=True,
+        enable_fast_math=True
+    )
+    
+    # Ultra-optimized preset - maximum optimizations
+    presets['ultra_optimized'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[1, 2, 4, 6],
+        transformer_layers_to_remove=[0, 2, 4, 6],
+        attention_heads_to_remove={0: [1, 2, 4], 1: [0, 2, 3], 2: [1, 3, 4]},
+        text_encoder_sparsity=0.4,
+        transformer_sparsity=0.5,
+        vae_sparsity=0.2,
+        target_memory_gb=2.0,
+        max_quality_loss=0.15,
+        enable_quantization=True,
+        enable_compilation=True,
+        enable_memory_optimization=True,
+        enable_inference_optimization=True,
+        quantization_type="mixed_precision",
+        compilation_method="trace",
+        enable_gradient_checkpointing=True,
+        enable_attention_optimization=True,
+        enable_fast_math=True,
+        enable_module_fusion=True
+    )
+    
     return presets
 
 
@@ -175,7 +233,9 @@ def get_preset_descriptions() -> Dict[str, str]:
         'balanced': 'Moderate pruning balancing size reduction and quality. Good general purpose.',
         'aggressive': 'Maximum pruning for significant size reduction. May impact quality.',
         'memory_optimized': 'Optimized for minimal memory usage. Significant quality trade-offs.',
-        'progressive': 'Step-by-step pruning with quality monitoring. Most controlled approach.'
+        'progressive': 'Step-by-step pruning with quality monitoring. Most controlled approach.',
+        'optimized': 'Balanced pruning with additional optimizations (quantization, compilation). Best performance.',
+        'ultra_optimized': 'Maximum pruning with all optimizations enabled. Extreme performance gains.'
     }
 
 

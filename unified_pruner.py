@@ -31,6 +31,10 @@ from model_analyzer import ModelAnalyzer
 from quality_evaluator import QualityEvaluator
 from memory_utils import MemoryUtils
 from model_utils import ModelLoader, ModelSaver
+from quantization_optimizer import QuantizationOptimizer
+from model_compiler import ModelCompiler
+from memory_optimizer import MemoryOptimizer
+from inference_optimizer import InferenceOptimizer
 
 
 class UnifiedPruner(LoggerMixin):
@@ -49,6 +53,12 @@ class UnifiedPruner(LoggerMixin):
         self.quality_evaluator = QualityEvaluator()
         self.memory_utils = MemoryUtils()
         self.model_loader = ModelLoader(force_cpu=force_cpu)
+        
+        # Initialize optimization components
+        self.quantization_optimizer = QuantizationOptimizer()
+        self.model_compiler = ModelCompiler()
+        self.memory_optimizer = MemoryOptimizer()
+        self.inference_optimizer = InferenceOptimizer()
         
         # Ultra-aggressive memory management settings
         self.ultra_aggressive_memory = True
@@ -190,6 +200,10 @@ class UnifiedPruner(LoggerMixin):
                 result = self._apply_progressive_pruning(model, config)
             else:
                 raise ValueError(f"Unknown pruning strategy: {config.strategy}")
+            
+            # Apply additional optimizations if pruning was successful
+            if result.success and result.pruned_model is not None:
+                result.pruned_model = self._apply_additional_optimizations(result.pruned_model, config)
             
             # Save pruned model if output path provided
             if output_path and result.success:
@@ -455,6 +469,63 @@ class UnifiedPruner(LoggerMixin):
                 success=False,
                 error_message=error_msg
             )
+    
+    def _apply_additional_optimizations(self, model: torch.nn.Module, config: PruningConfig) -> torch.nn.Module:
+        """Apply additional optimizations beyond pruning."""
+        self.log_info("Applying additional optimizations...")
+        
+        try:
+            optimized_model = model
+            
+            # Memory optimizations
+            if config.enable_memory_optimization:
+                self.log_info("Applying memory optimizations...")
+                optimized_model = self.memory_optimizer.optimize_memory_usage(optimized_model)
+                
+                if config.enable_gradient_checkpointing:
+                    optimized_model = self.memory_optimizer.enable_gradient_checkpointing(optimized_model)
+                
+                optimized_model = self.memory_optimizer.optimize_attention_memory(optimized_model)
+            
+            # Quantization
+            if config.enable_quantization:
+                self.log_info(f"Applying {config.quantization_type} quantization...")
+                if config.quantization_type == "dynamic":
+                    optimized_model = self.quantization_optimizer.apply_dynamic_quantization(optimized_model)
+                elif config.quantization_type == "static":
+                    optimized_model = self.quantization_optimizer.apply_static_quantization(optimized_model)
+                elif config.quantization_type == "mixed_precision":
+                    optimized_model = self.quantization_optimizer.apply_mixed_precision(optimized_model)
+                elif config.quantization_type == "bfloat16":
+                    optimized_model = self.quantization_optimizer.apply_bfloat16_precision(optimized_model)
+            
+            # Model compilation
+            if config.enable_compilation:
+                self.log_info(f"Applying {config.compilation_method} compilation...")
+                optimized_model = self.model_compiler.optimize_for_inference(optimized_model)
+                
+                if config.enable_module_fusion:
+                    optimized_model = self.model_compiler.fuse_modules(optimized_model)
+                
+                optimized_model = self.model_compiler.optimize_memory_layout(optimized_model)
+            
+            # Inference optimizations
+            if config.enable_inference_optimization:
+                self.log_info("Applying inference optimizations...")
+                optimized_model = self.inference_optimizer.apply_all_optimizations(optimized_model)
+                
+                if config.enable_attention_optimization:
+                    optimized_model = self.inference_optimizer.optimize_attention_computation(optimized_model)
+                
+                if config.enable_fast_math:
+                    optimized_model = self.inference_optimizer.enable_fast_math(optimized_model)
+            
+            self.log_info("Additional optimizations applied successfully")
+            return optimized_model
+            
+        except Exception as e:
+            self.log_error(f"Additional optimizations failed: {e}")
+            return model
     
     def _remove_text_encoder_layers(self, model: torch.nn.Module, layers_to_remove: List[int]):
         """Remove specified layers from text encoder while preserving architecture."""
@@ -2340,6 +2411,18 @@ def create_pruning_config_from_args(args) -> PruningConfig:
     # Data type options
     config.model_dtype = args.model_dtype
     config.use_mixed_precision = args.use_mixed_precision
+    
+    # Additional optimization options
+    config.enable_quantization = args.enable_quantization
+    config.enable_compilation = args.enable_compilation
+    config.enable_memory_optimization = args.enable_memory_optimization
+    config.enable_inference_optimization = args.enable_inference_optimization
+    config.quantization_type = args.quantization_type
+    config.compilation_method = args.compilation_method
+    config.enable_gradient_checkpointing = args.enable_gradient_checkpointing
+    config.enable_attention_optimization = args.enable_attention_optimization
+    config.enable_fast_math = args.enable_fast_math
+    config.enable_module_fusion = args.enable_module_fusion
     
     return config
 

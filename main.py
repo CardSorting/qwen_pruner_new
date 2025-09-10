@@ -99,6 +99,28 @@ Examples:
     parser.add_argument("--use_mixed_precision", action="store_true",
                        help="Enable mixed precision training/inference")
     
+    # Additional optimization options
+    parser.add_argument("--enable_quantization", action="store_true",
+                       help="Enable quantization optimization")
+    parser.add_argument("--enable_compilation", action="store_true",
+                       help="Enable model compilation optimization")
+    parser.add_argument("--enable_memory_optimization", action="store_true", default=True,
+                       help="Enable memory optimization (default: True)")
+    parser.add_argument("--enable_inference_optimization", action="store_true", default=True,
+                       help="Enable inference optimization (default: True)")
+    parser.add_argument("--quantization_type", choices=["dynamic", "static", "mixed_precision", "bfloat16"], 
+                       default="dynamic", help="Type of quantization to apply")
+    parser.add_argument("--compilation_method", choices=["trace", "script"], 
+                       default="trace", help="Method for model compilation")
+    parser.add_argument("--enable_gradient_checkpointing", action="store_true",
+                       help="Enable gradient checkpointing for memory efficiency")
+    parser.add_argument("--enable_attention_optimization", action="store_true", default=True,
+                       help="Enable attention mechanism optimization (default: True)")
+    parser.add_argument("--enable_fast_math", action="store_true", default=True,
+                       help="Enable fast math operations (default: True)")
+    parser.add_argument("--enable_module_fusion", action="store_true",
+                       help="Enable module fusion optimization")
+    
     args = parser.parse_args()
     
     # Handle special commands
