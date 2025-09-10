@@ -67,6 +67,13 @@ class UnifiedPruner(LoggerMixin):
         self.pinhole_memory_threshold = 0.75  # Trigger cleanup at 75% usage
         self.pinhole_check_interval = 5  # Check memory every 5 operations
         self.pinhole_memory_fraction = 0.70  # Use only 70% of GPU memory
+        
+        # Nano-chunking settings for extreme OOM situations
+        self.nano_chunking = False
+        self.nano_chunk_size = 10000  # 10K parameters per nano chunk
+        self.nano_memory_threshold = 0.70  # Trigger cleanup at 70% usage
+        self.nano_check_interval = 1  # Check memory every operation
+        self.nano_memory_fraction = 0.60  # Use only 60% of GPU memory
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
@@ -862,7 +869,9 @@ class UnifiedPruner(LoggerMixin):
         usage_ratio = allocated / total
         
         # Use dynamic threshold based on mode
-        if self.mega_ultra_conservative:
+        if self.nano_chunking:
+            threshold = self.nano_memory_threshold
+        elif self.mega_ultra_conservative:
             threshold = self.pinhole_memory_threshold
         elif self.extreme_memory_mode:
             threshold = self.memory_threshold
@@ -872,7 +881,9 @@ class UnifiedPruner(LoggerMixin):
         # If using more than threshold of GPU memory, take aggressive action
         if usage_ratio > threshold:
             self.log_warning(f"High memory usage detected: {usage_ratio*100:.1f}% (threshold: {threshold*100:.1f}%)")
-            if self.mega_ultra_conservative:
+            if self.nano_chunking:
+                self._nano_memory_management()
+            elif self.mega_ultra_conservative:
                 self._mega_ultra_conservative_memory_management()
             elif self.extreme_memory_mode:
                 self._extreme_memory_management()
@@ -909,17 +920,57 @@ class UnifiedPruner(LoggerMixin):
         """Increment operation count and check memory if needed."""
         self.operation_count += 1
         
-        # Use pinhole check interval for mega ultra-conservative mode
-        check_interval = self.pinhole_check_interval if self.mega_ultra_conservative else self.memory_check_interval
+        # Use appropriate check interval based on mode
+        if self.nano_chunking:
+            check_interval = self.nano_check_interval
+        elif self.mega_ultra_conservative:
+            check_interval = self.pinhole_check_interval
+        else:
+            check_interval = self.memory_check_interval
         
         if self.operation_count % check_interval == 0:
             self._check_memory_pressure()
-            if self.mega_ultra_conservative:
+            if self.nano_chunking:
+                self._nano_memory_management()
+            elif self.mega_ultra_conservative:
                 self._mega_ultra_conservative_memory_management()
             elif self.extreme_memory_mode:
                 self._extreme_memory_management()
             elif self.ultra_aggressive_memory:
                 self._ultra_aggressive_memory_management()
+    
+    def _nano_memory_management(self):
+        """Nano memory management for extreme OOM situations with maximum cleanup."""
+        if not torch.cuda.is_available():
+            return
+            
+        # 1. Ultra-aggressive cache clearing (20 rounds for maximum effect)
+        for _ in range(20):
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+        
+        # 2. Force garbage collection multiple times
+        import gc
+        for _ in range(20):
+            gc.collect()
+        
+        # 3. Reset all memory stats
+        torch.cuda.reset_peak_memory_stats()
+        torch.cuda.reset_accumulated_memory_stats()
+        
+        # 4. Set ultra-conservative memory fraction
+        if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+            try:
+                torch.cuda.set_per_process_memory_fraction(self.nano_memory_fraction)
+            except:
+                pass
+        
+        # 5. Log detailed memory status (only in verbose mode)
+        if hasattr(self, '_verbose') and self._verbose:
+            allocated = torch.cuda.memory_allocated() / (1024**3)
+            cached = torch.cuda.memory_reserved() / (1024**3)
+            total = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+            self.log_debug(f"Nano cleanup: {allocated:.2f}GB/{total:.2f}GB allocated, {cached:.2f}GB cached")
     
     def _mega_ultra_conservative_memory_management(self):
         """Mega ultra-conservative memory management with pinhole chunking and maximum speed."""
@@ -1015,6 +1066,60 @@ class UnifiedPruner(LoggerMixin):
         if hasattr(self, '_verbose') and self._verbose:
             self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
         return dynamic_chunk_size
+    
+    def _nano_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply nano-chunked pruning for extreme OOM situations with parameter-by-parameter processing."""
+        total_params = param.numel()
+        
+        # Use ultra-small nano chunks
+        chunk_size = self.nano_chunk_size
+        
+        # Nano memory cleanup before starting
+        self._nano_memory_management()
+        
+        # Calculate threshold using minimal sampling for speed
+        sample_size = min(10000, total_params)  # Reduced to 10k for speed
+        indices = torch.randperm(total_params)[:sample_size]
+        sample = torch.abs(param.data.flatten()[indices])
+        threshold = torch.quantile(sample, sparsity)
+        
+        # Clear sample immediately
+        del sample, indices
+        self._nano_memory_management()
+        
+        # Process in nano chunks with maximum memory management
+        flat_param = param.data.flatten()
+        total_pruned = 0
+        
+        for i in range(0, total_params, chunk_size):
+            # Check memory pressure before each nano chunk
+            self._check_memory_pressure()
+            
+            end_idx = min(i + chunk_size, total_params)
+            chunk = flat_param[i:end_idx]
+            
+            # Create mask for this nano chunk
+            mask = torch.abs(chunk) > threshold
+            chunk *= mask.float()
+            
+            # Count pruned in this nano chunk
+            chunk_pruned = (~mask).sum().item()
+            total_pruned += chunk_pruned
+            
+            # Nano cleanup after each nano chunk
+            del chunk, mask
+            self._nano_memory_management()
+            
+            # Increment operation count
+            self._increment_operation_count()
+        
+        # Log results
+        actual_sparsity = total_pruned / total_params
+        self.log_debug(f"Nano chunked pruning: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Final cleanup
+        del flat_param
+        self._nano_memory_management()
     
     def _pinhole_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply pinhole chunked pruning for absolute pinhole memory management with maximum speed."""
@@ -1179,6 +1284,12 @@ class UnifiedPruner(LoggerMixin):
     def _chunked_magnitude_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply chunked magnitude-based pruning for very large parameters."""
         total_params = param.numel()
+        
+        # Use nano chunking for extreme OOM situations
+        if self.nano_chunking or total_params > 100000000:  # 100M parameters
+            self.log_debug(f"Using nano chunked pruning for very large parameter ({total_params:,} params)")
+            self._nano_chunked_pruning(param, sparsity)
+            return
         
         # Use pinhole chunking for mega ultra-conservative mode
         if self.mega_ultra_conservative or total_params > 50000000:  # 50M parameters
@@ -1764,6 +1875,8 @@ Examples:
                        help="Use extreme memory management (micro-chunking, dynamic allocation, 85% threshold)")
     parser.add_argument("--pinhole_memory", action="store_true",
                        help="Use mega ultra-conservative pinhole memory management (100K chunks, 75% threshold, 70% memory limit)")
+    parser.add_argument("--nano_memory", action="store_true",
+                       help="Use nano chunking for extreme OOM situations (10K chunks, 70% threshold, 60% memory limit)")
     
     # Model saving options
     parser.add_argument("--no_unique_names", action="store_true",
@@ -1830,6 +1943,18 @@ Examples:
             pruner.pinhole_chunk_size = 100000  # 100K parameters per pinhole chunk
             pruner.pinhole_memory_fraction = 0.70  # Use only 70% of GPU memory
             pruner.log_info("Mega ultra-conservative pinhole memory management enabled (100K chunks, 75% threshold, 70% memory limit)")
+        
+        # Enable nano chunking for extreme OOM situations if requested
+        if args.nano_memory:
+            pruner.nano_chunking = True
+            pruner.mega_ultra_conservative = True
+            pruner.extreme_memory_mode = True
+            pruner.ultra_aggressive_memory = True
+            pruner.memory_check_interval = 1  # Check memory every operation
+            pruner.nano_memory_threshold = 0.70  # Trigger cleanup at 70% usage
+            pruner.nano_chunk_size = 10000  # 10K parameters per nano chunk
+            pruner.nano_memory_fraction = 0.60  # Use only 60% of GPU memory
+            pruner.log_info("Nano chunking for extreme OOM situations enabled (10K chunks, 70% threshold, 60% memory limit)")
         
         # Set verbose flag for memory management logging
         pruner._verbose = args.verbose
