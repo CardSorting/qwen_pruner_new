@@ -198,14 +198,16 @@ class ModelLoader(LoggerMixin):
                 self.log_debug("Found model_index.json, this appears to be a diffusion model")
                 
                 # Try loading as a diffusion pipeline
-                # Use CPU if GPU memory is low
-                device_map = "cpu" if self.device.type == 'cpu' else None
+                # Skip CPU device mapping for diffusers as it's not supported
+                if self.device.type == 'cpu':
+                    self.log_debug("Skipping diffusers loading - CPU not supported by diffusers")
+                    return None
+                
                 pipeline = DiffusionPipeline.from_pretrained(
                     model_path,
                     torch_dtype=kwargs.get('torch_dtype', torch.float32),
                     local_files_only=kwargs.get('local_files_only', True),
-                    use_safetensors=kwargs.get('use_safetensors', True),
-                    device_map=device_map
+                    use_safetensors=kwargs.get('use_safetensors', True)
                 )
                 
                 # For Qwen-Image, we want to work with the transformer component
@@ -233,6 +235,11 @@ class ModelLoader(LoggerMixin):
         try:
             self.log_debug("Attempting to load individual components from diffusion model...")
             
+            # If we're on CPU and the main model loaded successfully, skip individual components
+            if self.device.type == 'cpu':
+                self.log_debug("Skipping individual component loading on CPU - main model already loaded")
+                return None
+            
             # Check for component directories
             component_dirs = ['transformer', 'text_encoder', 'vae', 'unet']
             for component_dir in component_dirs:
@@ -249,12 +256,18 @@ class ModelLoader(LoggerMixin):
                             with open(config_path, 'r') as f:
                                 config = json.load(f)
                             model_type = config.get('model_type', '')
-                            if model_type not in ['qwen2_5_vl', 'qwen2_5_vl_text']:
+                            if model_type and model_type not in ['qwen2_5_vl', 'qwen2_5_vl_text']:
                                 self.log_debug(f"Skipping {component_dir} - unrecognized model type: {model_type}")
+                                continue
+                            elif not model_type:
+                                self.log_debug(f"Skipping {component_dir} - no model type specified in config")
                                 continue
                         except Exception:
                             self.log_debug(f"Could not read config for {component_dir}, skipping")
                             continue
+                    else:
+                        self.log_debug(f"No config.json found for {component_dir}, skipping")
+                        continue
                     
                     # Try loading the component with transformers
                     try:
