@@ -1,6 +1,6 @@
 # Qwen-Image Model Pruning System
 
-A unified, streamlined pruning system for Qwen-Image models that combines all pruning strategies into a single, seamless pipeline.
+A unified, streamlined pruning system for Qwen-Image models that combines all pruning strategies into a single, seamless pipeline with advanced CPU and GPU memory management.
 
 ## Features
 
@@ -8,7 +8,9 @@ A unified, streamlined pruning system for Qwen-Image models that combines all pr
 - **Multiple Strategies**: Structured, unstructured, hybrid, and progressive pruning
 - **Architecture Preservation**: Maintains original model structure during pruning
 - **Quality Monitoring**: Built-in quality evaluation and monitoring
-- **Memory Optimization**: Target memory usage optimization
+- **Advanced Memory Management**: Comprehensive CPU and GPU memory optimization
+- **Device-Aware Pruning**: Automatic CPU/GPU detection and optimization
+- **Unique Model Naming**: Timestamped output to prevent overwriting
 - **Easy Configuration**: Preset configurations and command-line interface
 
 ## Quick Start
@@ -36,6 +38,101 @@ python unified_pruner.py --list_presets
 - **aggressive**: Maximum pruning for significant size reduction
 - **memory_optimized**: Optimized for minimal memory usage
 - **progressive**: Step-by-step pruning with quality monitoring
+
+## Advanced Memory Management
+
+### GPU Memory Management
+
+The system provides multiple levels of GPU memory management for handling large models:
+
+#### 1. Memory Efficient Pruning
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --memory_efficient
+```
+
+#### 2. Ultra-Aggressive Memory Management
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --ultra_aggressive_memory
+```
+
+#### 3. Extreme Memory Management
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --extreme_memory
+```
+
+#### 4. Mega Ultra-Conservative Pinhole Memory Management
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --pinhole_memory
+```
+
+#### 5. Nano Chunking for Extreme OOM Prevention
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --nano_memory
+```
+
+#### 6. Pico Chunking for Ultimate OOM Prevention
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --pico_memory
+```
+
+### CPU-Based Pruning
+
+For models that can't fit in GPU memory, the system provides advanced CPU-based pruning:
+
+#### Basic CPU Pruning
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu
+```
+
+#### Advanced CPU Pruning
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu
+```
+
+#### CPU Optimization Levels
+
+**Level 0 (Basic)**: Minimal memory management
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 0
+```
+
+**Level 1 (Memory)**: Memory-optimized processing
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 1 --cpu_chunk_size 500000 --cpu_sample_size 50000
+```
+
+**Level 2 (Balanced)**: Default balanced settings
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 2
+```
+
+**Level 3 (Performance)**: Performance-optimized processing
+```bash
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 3 --cpu_chunk_size 2000000 --cpu_sample_size 200000
+```
+
+## Memory Management Hierarchy
+
+### GPU Memory Management Levels
+
+| Level | Chunk Size | Memory Threshold | Memory Fraction | Use Case |
+|-------|------------|------------------|-----------------|----------|
+| Standard | 5M-10M | 90% | 95% | Normal processing |
+| Memory Efficient | 5M | 90% | 95% | Basic memory optimization |
+| Ultra-Aggressive | 5M | 90% | 95% | Emergency cleanup |
+| Extreme | 1M | 85% | 80% | Micro-chunking |
+| Pinhole | 100K | 75% | 70% | Ultra-conservative |
+| Nano | 10K | 70% | 60% | Extreme OOM prevention |
+| Pico | 1K | 65% | 50% | Ultimate OOM prevention |
+
+### CPU Memory Management Levels
+
+| Level | Chunk Size | Sample Size | GC Rounds | Use Case |
+|-------|------------|-------------|-----------|----------|
+| 0 (Basic) | 1M | 100K | 1 | Simple processing |
+| 1 (Memory) | 500K | 50K | 3 | Memory-constrained |
+| 2 (Balanced) | 1M | 100K | 3 | Default balanced |
+| 3 (Performance) | 2M | 200K | 5 | High-performance |
 
 ## Pruning Strategies
 
@@ -85,6 +182,24 @@ python unified_pruner.py --strategy progressive --progressive_steps 8 --evaluati
 ### Architecture Preservation
 - `--preserve_architecture`: Preserve model architecture during pruning (default: True)
 
+### Memory Management Options
+- `--memory_efficient`: Enable memory-efficient pruning
+- `--ultra_aggressive_memory`: Enable ultra-aggressive memory management
+- `--extreme_memory`: Enable extreme memory management with micro-chunking
+- `--pinhole_memory`: Enable mega ultra-conservative pinhole memory management
+- `--nano_memory`: Enable nano chunking for extreme OOM prevention
+- `--pico_memory`: Enable pico chunking for ultimate OOM prevention
+
+### CPU Pruning Options
+- `--force_cpu`: Force CPU-based processing
+- `--advanced_cpu`: Enable advanced CPU-based pruning
+- `--cpu_chunk_size`: Set CPU chunk size (default: 1M)
+- `--cpu_sample_size`: Set CPU sample size (default: 100K)
+- `--cpu_optimization`: Set CPU optimization level (0-3, default: 2)
+
+### Model Saving Options
+- `--no_unique_names`: Disable unique model naming (models will overwrite existing ones)
+
 ## Architecture Preservation
 
 The pruning system is designed to maintain the original model architecture during pruning operations. This ensures:
@@ -107,15 +222,41 @@ The pruning system is designed to maintain the original model architecture durin
 - **Consistent Interface**: Same input/output shapes and model structure
 - **Debugging Friendly**: Easier to debug and analyze compared to restructured models
 
+## Device-Aware Processing
+
+The system automatically detects the device (CPU/GPU) and optimizes processing accordingly:
+
+### GPU Processing
+- Automatic GPU memory management
+- Chunked processing for large parameters
+- Dynamic memory cleanup
+- Emergency memory management
+
+### CPU Processing
+- Direct CPU-based pruning without GPU transfer
+- CPU-optimized memory management
+- Configurable optimization levels
+- Real-time memory monitoring
+
+## Unique Model Naming
+
+The system automatically generates unique, descriptive model names to prevent overwriting:
+
+```
+qwen-image-model-pruned_2025-09-10_08-30-15_aggressive_60.0%_text_encoder_40.0%_transformer
+```
+
+Format: `{base_name}_{timestamp}_{preset}_{text_encoder_sparsity}_{transformer_sparsity}`
+
 ## Architecture
 
 The system uses a unified architecture with the following components:
 
-- **UnifiedPruner**: Main pruning orchestrator
-- **ModelAnalyzer**: Model structure analysis
-- **QualityEvaluator**: Quality assessment
-- **MemoryUtils**: Memory management
-- **ModelLoader/Saver**: Model I/O operations
+- **UnifiedPruner**: Main pruning orchestrator with advanced memory management
+- **ModelAnalyzer**: Model structure analysis with component detection
+- **QualityEvaluator**: Quality assessment and monitoring
+- **MemoryUtils**: Advanced memory management utilities
+- **ModelLoader/Saver**: Model I/O operations with device-aware loading
 
 ## File Structure
 
@@ -153,20 +294,60 @@ python unified_pruner.py --model_path /path/to/model --preset conservative --max
 python unified_pruner.py --model_path /path/to/model --preset aggressive --max_quality_loss 0.2
 ```
 
+### Extreme Memory Constraints
+```bash
+# Ultimate memory management for very large models
+python unified_pruner.py --model_path /path/to/model --preset aggressive --pico_memory --nano_memory --pinhole_memory --extreme_memory --ultra_aggressive_memory --memory_efficient
+```
+
+### CPU-Only Processing
+```bash
+# Advanced CPU processing with performance optimization
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --advanced_cpu --cpu_optimization 3 --cpu_chunk_size 2000000 --cpu_sample_size 200000
+```
+
+### Hybrid Memory Management
+```bash
+# Combine multiple memory management strategies
+python unified_pruner.py --model_path /path/to/model --preset aggressive --memory_efficient --ultra_aggressive_memory --extreme_memory --verbose
+```
+
 ## Output
 
 The system provides detailed output including:
 - Model analysis results
 - Pruning configuration
-- Pruning progress
+- Memory management status
+- Pruning progress with device information
 - Final metrics (parameter reduction, memory reduction, quality score)
-- Pruned model saved to specified output path
+- Unique pruned model saved to timestamped output path
 
 ## Requirements
 
 - Python 3.8+
 - PyTorch
 - CUDA (optional, for GPU acceleration)
+- psutil (for CPU memory monitoring)
+
+## Troubleshooting
+
+### GPU Out of Memory
+1. Try `--memory_efficient` for basic memory optimization
+2. Use `--ultra_aggressive_memory` for emergency cleanup
+3. Apply `--extreme_memory` for micro-chunking
+4. Use `--pinhole_memory` for ultra-conservative processing
+5. Try `--nano_memory` or `--pico_memory` for extreme OOM prevention
+6. Fall back to `--force_cpu --advanced_cpu` for CPU-only processing
+
+### CPU Memory Issues
+1. Use `--cpu_optimization 1` for memory-constrained scenarios
+2. Reduce `--cpu_chunk_size` and `--cpu_sample_size`
+3. Use `--cpu_optimization 0` for basic processing
+
+### Model Loading Issues
+1. Use `--force_cpu` if GPU loading fails
+2. Check model path and permissions
+3. Ensure sufficient disk space for model files
 
 ## License
 
