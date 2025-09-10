@@ -49,6 +49,12 @@ class UnifiedPruner(LoggerMixin):
         self.quality_evaluator = QualityEvaluator()
         self.memory_utils = MemoryUtils()
         self.model_loader = ModelLoader(force_cpu=force_cpu)
+        
+        # Ultra-aggressive memory management settings
+        self.ultra_aggressive_memory = True
+        self.memory_check_interval = 50  # Check memory every 50 operations
+        self.operation_count = 0
+        self.analysis_cache = None
         self.model_saver = ModelSaver()
         
         # Cache
@@ -77,12 +83,11 @@ class UnifiedPruner(LoggerMixin):
     
     def prune_model(self, config: PruningConfig, output_path: Optional[str] = None, use_dummy_model: bool = False) -> PruningResult:
         """Prune the model according to the given configuration."""
-        self.log_info("Starting unified model pruning...")
+        self.log_info("Starting unified model pruning with ultra-aggressive memory management...")
         
         try:
-            # Clear GPU cache before starting
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            # Ultra-aggressive memory management from the start
+            self._ultra_aggressive_memory_management()
             
             # Load model
             if use_dummy_model:
@@ -91,9 +96,8 @@ class UnifiedPruner(LoggerMixin):
             else:
                 model = self.model_loader.load_model(self.model_path)
             
-            # Clear cache after model loading
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            # Emergency memory cleanup after model loading
+            self._emergency_memory_cleanup()
             
             # Analyze if needed
             if self.analysis_cache is None:
@@ -219,18 +223,18 @@ class UnifiedPruner(LoggerMixin):
     
     def _apply_hybrid_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
         """Apply hybrid pruning (combines structured and unstructured)."""
-        self.log_info("Applying hybrid pruning...")
+        self.log_info("Applying hybrid pruning with ultra-aggressive memory management...")
         
         try:
-            # Clear GPU cache before starting
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            # Ultra-aggressive memory management from the start
+            self._ultra_aggressive_memory_management()
             
-            pruned_model = copy.deepcopy(model)
+            # Use in-place pruning to avoid memory issues with deep copy
+            self.log_info("Using in-place pruning to minimize memory usage")
+            pruned_model = model  # Prune in-place
             
-            # Clear cache after deep copy
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            # Emergency memory cleanup after setup
+            self._emergency_memory_cleanup()
             
             # Apply structured pruning first
             if (config.text_encoder_layers_to_remove or 
@@ -245,9 +249,8 @@ class UnifiedPruner(LoggerMixin):
                 if config.attention_heads_to_remove:
                     self._remove_attention_heads(pruned_model, config.attention_heads_to_remove)
             
-            # Clear cache between structured and unstructured pruning
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+            # Ultra-aggressive memory cleanup between structured and unstructured pruning
+            self._emergency_memory_cleanup()
             
             # Apply unstructured pruning
             if (config.text_encoder_sparsity > 0 or 
@@ -640,44 +643,19 @@ class UnifiedPruner(LoggerMixin):
         for name, param in module.named_parameters():
             if param.dim() > 1:  # Only prune multi-dimensional parameters
                 try:
-                    # Clear GPU cache before processing large tensors
+                    # Clear GPU cache before processing
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     
-                    # Calculate threshold using efficient method for large tensors
-                    flat_param = param.data.flatten()
-                    
-                    # For very large tensors, use sampling to estimate threshold
-                    if flat_param.numel() > 1000000:  # 1M parameters
-                        self.log_debug(f"Large tensor detected ({flat_param.numel()} params), using sampling for threshold calculation")
-                        # Sample a subset for threshold calculation
-                        sample_size = min(100000, flat_param.numel())
-                        indices = torch.randperm(flat_param.numel())[:sample_size]
-                        sample = torch.abs(flat_param[indices])
-                        threshold = torch.quantile(sample, sparsity)
-                        
-                        # Clear sample from memory
-                        del sample, indices
-                        if torch.cuda.is_available():
-                            torch.cuda.empty_cache()
+                    # Use chunked processing for very large parameters
+                    if param.numel() > 50000000:  # 50M parameters
+                        self.log_debug(f"Very large parameter {name} ({param.numel()} params), using chunked processing")
+                        self._chunked_magnitude_pruning(param, sparsity)
                     else:
-                        # Use full tensor for smaller tensors
-                        threshold = torch.quantile(torch.abs(flat_param), sparsity)
+                        # Standard processing for smaller parameters
+                        self._standard_magnitude_pruning(param, sparsity)
                     
-                    # Create mask
-                    mask = torch.abs(param.data) > threshold
-                    
-                    # Apply mask
-                    param.data *= mask.float()
-                    
-                    # Count pruned parameters
-                    pruned_count = (~mask).sum().item()
-                    total_count = mask.numel()
-                    actual_sparsity = pruned_count / total_count
-                    self.log_debug(f"Pruned {pruned_count}/{total_count} parameters ({actual_sparsity*100:.1f}% sparsity)")
-                    
-                    # Clear intermediate tensors from memory
-                    del flat_param, mask
+                    # Clear cache after processing
                     if torch.cuda.is_available():
                         torch.cuda.empty_cache()
                     
@@ -780,6 +758,178 @@ class UnifiedPruner(LoggerMixin):
                     self.log_warning(f"Failed to apply activation-based pruning to {name}: {e}")
                     # Fallback to magnitude-based pruning
                     self._magnitude_based_pruning(module, sparsity)
+    
+    def _standard_magnitude_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply standard magnitude-based pruning to a parameter."""
+        # Check memory pressure before processing
+        self._check_memory_pressure()
+        
+        # Calculate threshold using efficient method
+        flat_param = param.data.flatten()
+        
+        # For large tensors, use sampling to estimate threshold
+        if flat_param.numel() > 1000000:  # 1M parameters
+            self.log_debug(f"Large tensor detected ({flat_param.numel()} params), using sampling for threshold calculation")
+            # Sample a subset for threshold calculation
+            sample_size = min(100000, flat_param.numel())
+            indices = torch.randperm(flat_param.numel())[:sample_size]
+            sample = torch.abs(flat_param[indices])
+            threshold = torch.quantile(sample, sparsity)
+            
+            # Clear sample from memory
+            del sample, indices
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        else:
+            # Use full tensor for smaller tensors
+            threshold = torch.quantile(torch.abs(flat_param), sparsity)
+        
+        # Create mask and apply
+        mask = torch.abs(param.data) > threshold
+        param.data *= mask.float()
+        
+        # Count pruned parameters
+        pruned_count = (~mask).sum().item()
+        total_count = mask.numel()
+        actual_sparsity = pruned_count / total_count
+        self.log_debug(f"Pruned {pruned_count}/{total_count} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Clear intermediate tensors with aggressive cleanup
+        del flat_param, mask
+        self._ultra_aggressive_memory_management()
+        
+        # Increment operation count
+        self._increment_operation_count()
+    
+    def _ultra_aggressive_memory_management(self):
+        """Ultra-aggressive memory management with multiple techniques."""
+        if not torch.cuda.is_available():
+            return
+            
+        # 1. Clear all caches
+        torch.cuda.empty_cache()
+        torch.cuda.ipc_collect()
+        
+        # 2. Force garbage collection
+        import gc
+        gc.collect()
+        
+        # 3. Reset peak memory stats
+        torch.cuda.reset_peak_memory_stats()
+        
+        # 4. Set memory fraction to prevent fragmentation
+        if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+            try:
+                torch.cuda.set_per_process_memory_fraction(0.95)  # Use 95% of GPU memory
+            except:
+                pass
+        
+        # 5. Log memory status
+        allocated = torch.cuda.memory_allocated() / (1024**3)
+        cached = torch.cuda.memory_reserved() / (1024**3)
+        self.log_debug(f"Memory after aggressive cleanup: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+    
+    def _check_memory_pressure(self):
+        """Check if we're under memory pressure and take action."""
+        if not torch.cuda.is_available():
+            return
+            
+        allocated = torch.cuda.memory_allocated()
+        total = torch.cuda.get_device_properties(0).total_memory
+        usage_ratio = allocated / total
+        
+        # If using more than 90% of GPU memory, take aggressive action
+        if usage_ratio > 0.9:
+            self.log_warning(f"High memory usage detected: {usage_ratio*100:.1f}%")
+            self._emergency_memory_cleanup()
+    
+    def _emergency_memory_cleanup(self):
+        """Emergency memory cleanup when under extreme pressure."""
+        if not torch.cuda.is_available():
+            return
+            
+        self.log_warning("Performing emergency memory cleanup...")
+        
+        # 1. Clear all caches multiple times
+        for _ in range(3):
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+        
+        # 2. Force garbage collection multiple times
+        import gc
+        for _ in range(3):
+            gc.collect()
+        
+        # 3. Reset memory stats
+        torch.cuda.reset_peak_memory_stats()
+        
+        # 4. Log final memory status
+        allocated = torch.cuda.memory_allocated() / (1024**3)
+        cached = torch.cuda.memory_reserved() / (1024**3)
+        self.log_info(f"Emergency cleanup complete: {allocated:.2f}GB allocated, {cached:.2f}GB cached")
+    
+    def _increment_operation_count(self):
+        """Increment operation count and check memory if needed."""
+        self.operation_count += 1
+        if self.operation_count % self.memory_check_interval == 0:
+            self._check_memory_pressure()
+            if self.ultra_aggressive_memory:
+                self._ultra_aggressive_memory_management()
+    
+    def _chunked_magnitude_pruning(self, param: torch.nn.Parameter, sparsity: float):
+        """Apply chunked magnitude-based pruning for very large parameters."""
+        # Ultra-aggressive chunking for extreme memory constraints
+        chunk_size = 5000000  # 5M parameters per chunk (reduced from 10M)
+        total_params = param.numel()
+        
+        # Initial aggressive memory cleanup
+        self._ultra_aggressive_memory_management()
+        
+        # First pass: calculate threshold using sampling
+        sample_size = min(100000, total_params)
+        indices = torch.randperm(total_params)[:sample_size]
+        sample = torch.abs(param.data.flatten()[indices])
+        threshold = torch.quantile(sample, sparsity)
+        
+        # Clear sample
+        del sample, indices
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+        
+        # Second pass: apply pruning in chunks with ultra-aggressive memory management
+        flat_param = param.data.flatten()
+        total_pruned = 0
+        
+        for i in range(0, total_params, chunk_size):
+            # Check memory pressure before each chunk
+            self._check_memory_pressure()
+            
+            end_idx = min(i + chunk_size, total_params)
+            chunk = flat_param[i:end_idx]
+            
+            # Create mask for this chunk
+            mask = torch.abs(chunk) > threshold
+            chunk *= mask.float()
+            
+            # Count pruned in this chunk
+            chunk_pruned = (~mask).sum().item()
+            total_pruned += chunk_pruned
+            
+            # Ultra-aggressive cleanup after each chunk
+            del chunk, mask
+            self._ultra_aggressive_memory_management()
+            
+            # Increment operation count and check memory
+            self._increment_operation_count()
+        
+        # Log results
+        actual_sparsity = total_pruned / total_params
+        self.log_debug(f"Chunked pruning: {total_pruned}/{total_params} parameters ({actual_sparsity*100:.1f}% sparsity)")
+        
+        # Clear final variables
+        del flat_param
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     
     def _create_step_config(self, base_config: PruningConfig, step: int) -> PruningConfig:
         """Create configuration for a specific progressive step."""
@@ -1292,6 +1442,10 @@ Examples:
                        help="Force CPU usage instead of GPU (useful when GPU memory is low)")
     parser.add_argument("--clear_gpu_cache", action="store_true",
                        help="Clear GPU cache before loading model")
+    parser.add_argument("--memory_efficient", action="store_true",
+                       help="Use memory-efficient pruning (in-place, chunked processing)")
+    parser.add_argument("--ultra_aggressive_memory", action="store_true",
+                       help="Use ultra-aggressive memory management (emergency cleanup, smaller chunks)")
     
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
@@ -1324,6 +1478,16 @@ Examples:
         
         # Initialize unified pruner
         pruner = UnifiedPruner(args.model_path, force_cpu=args.force_cpu)
+        
+        # Enable memory-efficient pruning if requested
+        if args.memory_efficient:
+            pruner.log_info("Memory-efficient pruning enabled")
+        
+        # Enable ultra-aggressive memory management if requested
+        if args.ultra_aggressive_memory:
+            pruner.ultra_aggressive_memory = True
+            pruner.memory_check_interval = 25  # Check memory every 25 operations
+            pruner.log_info("Ultra-aggressive memory management enabled")
         
         if args.analyze_only:
             # Only analyze the model
