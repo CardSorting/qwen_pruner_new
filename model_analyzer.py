@@ -65,9 +65,13 @@ class ModelAnalyzer(LoggerMixin):
     def _analyze_text_encoder(self, model: torch.nn.Module) -> Dict[str, Any]:
         """Analyze text encoder component."""
         self.log_debug("Analyzing text encoder...")
+        self.log_debug(f"Model type: {type(model).__name__}")
         
         # Find text encoder in model (Qwen2_5_VL uses language_model)
         text_encoder = self._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
+        self.log_debug(f"Text encoder found: {text_encoder is not None}")
+        if text_encoder is not None:
+            self.log_debug(f"Text encoder type: {type(text_encoder).__name__}")
         
         if text_encoder is None:
             self.log_warning("Text encoder not found in model")
@@ -101,6 +105,9 @@ class ModelAnalyzer(LoggerMixin):
         
         # Find transformer in model (Qwen2_5_VL uses visual)
         transformer = self._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
+        self.log_debug(f"Transformer found: {transformer is not None}")
+        if transformer is not None:
+            self.log_debug(f"Transformer type: {type(transformer).__name__}")
         
         if transformer is None:
             self.log_warning("Transformer not found in model")
@@ -133,6 +140,9 @@ class ModelAnalyzer(LoggerMixin):
         
         # Find VAE in model
         vae = self._find_component(model, ['vae', 'autoencoder'])
+        self.log_debug(f"VAE found: {vae is not None}")
+        if vae is not None:
+            self.log_debug(f"VAE type: {type(vae).__name__}")
         
         if vae is None:
             self.log_warning("VAE not found in model")
@@ -184,17 +194,21 @@ class ModelAnalyzer(LoggerMixin):
         
         # Special handling for Qwen-Image models
         model_class_name = type(model).__name__.lower()
-        if 'qwen' in model_class_name and 'image' in model_class_name:
+        self.log_debug(f"Model class name: {model_class_name}")
+        self.log_debug(f"Looking for components: {possible_names}")
+        
+        if 'qwen' in model_class_name and ('image' in model_class_name or 'transformer' in model_class_name):
             self.log_debug(f"Detected Qwen-Image model for component detection")
             
             # For text_encoder, look for text-related components
             if 'text_encoder' in possible_names:
+                self.log_debug("Looking for text-related components in Qwen-Image model")
                 for name, module in model.named_modules():
                     if any(name_part in name.lower() for name_part in ['txt_', 'text_', 'language_', 'time_text_']):
                         self.log_debug(f"Found Qwen-Image text component: {name}")
                         return module
                 # If no specific text component, return main model
-                self.log_debug("Using main model for text processing in Qwen-Image")
+                self.log_debug("No specific text component found, using main model for text processing")
                 return model
             
             # For transformer, the main model IS the transformer
@@ -230,6 +244,7 @@ class ModelAnalyzer(LoggerMixin):
                             self.log_debug(f"Found component '{attr_name}' for {name}")
                             return attr_value
         
+        self.log_debug(f"No component found for: {possible_names}")
         return None
     
     def _get_basic_model_info(self, model: torch.nn.Module, component_type: str) -> Dict[str, Any]:

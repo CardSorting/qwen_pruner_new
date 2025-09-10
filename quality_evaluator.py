@@ -198,7 +198,7 @@ class QualityEvaluator(LoggerMixin):
         """Find text encoder component in model."""
         # For Qwen-Image models, text processing is integrated into the main transformer
         model_class_name = type(model).__name__.lower()
-        if 'qwen' in model_class_name and 'image' in model_class_name:
+        if 'qwen' in model_class_name and ('image' in model_class_name or 'transformer' in model_class_name):
             self.log_debug("Detected Qwen-Image model - text processing is integrated into main transformer")
             # Look for text-related components within the model
             for name, module in model.named_modules():
@@ -225,7 +225,7 @@ class QualityEvaluator(LoggerMixin):
         """Find transformer component in model."""
         # For Qwen-Image models, the main model IS the transformer
         model_class_name = type(model).__name__.lower()
-        if 'qwen' in model_class_name and 'image' in model_class_name:
+        if 'qwen' in model_class_name and ('image' in model_class_name or 'transformer' in model_class_name):
             self.log_debug("Detected Qwen-Image model - main model is the transformer")
             return model
         

@@ -1823,7 +1823,7 @@ class UnifiedPruner(LoggerMixin):
         # For Qwen-Image models, text processing is integrated into the main transformer
         # Check if this is a Qwen-Image model by looking for characteristic components
         model_class_name = type(model).__name__.lower()
-        if 'qwen' in model_class_name and 'image' in model_class_name:
+        if 'qwen' in model_class_name and ('image' in model_class_name or 'transformer' in model_class_name):
             self.log_debug("Detected Qwen-Image model - text processing is integrated into main transformer")
             # For Qwen-Image, the text processing is part of the main model
             # Look for text-related components within the model
@@ -1851,7 +1851,7 @@ class UnifiedPruner(LoggerMixin):
         """Find transformer component in model."""
         # For Qwen-Image models, the main model IS the transformer
         model_class_name = type(model).__name__.lower()
-        if 'qwen' in model_class_name and 'image' in model_class_name:
+        if 'qwen' in model_class_name and ('image' in model_class_name or 'transformer' in model_class_name):
             self.log_debug("Detected Qwen-Image model - main model is the transformer")
             return model
         
