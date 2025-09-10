@@ -31,6 +31,22 @@ python unified_pruner.py --model_path /path/to/model --text_encoder_sparsity 0.3
 python unified_pruner.py --list_presets
 ```
 
+### Troubleshooting Usage
+
+```bash
+# Use dummy model for testing when real model can't be loaded
+python unified_pruner.py --model_path /path/to/model --preset aggressive --use_dummy_model
+
+# Force CPU processing if GPU loading fails
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu
+
+# Combine CPU processing with dummy model for testing
+python unified_pruner.py --model_path /path/to/model --preset aggressive --force_cpu --use_dummy_model
+
+# Analyze only with dummy model
+python unified_pruner.py --model_path /path/to/model --analyze_only --use_dummy_model
+```
+
 ### Available Presets
 
 - **conservative**: Minimal pruning with high quality preservation
@@ -348,6 +364,72 @@ The system provides detailed output including:
 1. Use `--force_cpu` if GPU loading fails
 2. Check model path and permissions
 3. Ensure sufficient disk space for model files
+4. Use `--use_dummy_model` for testing when real models can't be loaded
+5. Check that required libraries (transformers, diffusers, safetensors) are installed
+
+### Component Detection Issues
+1. For Qwen-Image models, the system automatically detects the integrated architecture
+2. Text processing is handled within the main transformer, not as a separate component
+3. The system provides detailed debug output to show component detection results
+
+## Recent Improvements
+
+### Enhanced Model Loading (v2.1)
+- **CPU Compatibility**: Full support for CPU-based model loading
+- **Multiple Loading Methods**: 8 different loading strategies with automatic fallback
+- **Better Error Handling**: Detailed error messages with helpful troubleshooting tips
+- **Library Detection**: Automatic detection of available libraries (transformers, diffusers, safetensors)
+- **Dummy Model Support**: Built-in dummy model creation for testing when real models can't be loaded
+
+### Qwen-Image Model Support (v2.1)
+- **Architecture Detection**: Automatic detection of Qwen-Image model structure
+- **Integrated Components**: Proper handling of text processing integrated into main transformer
+- **Component Mapping**: Smart mapping of traditional component names to Qwen-Image architecture
+- **Debug Output**: Enhanced debugging to show component detection process
+
+### Loading Methods Available
+1. **PyTorch Direct**: Direct loading of `.pt` files
+2. **Directory Loading**: Loading from model directories with multiple files
+3. **Transformers Library**: Support for Hugging Face transformers models
+4. **Diffusers Library**: Support for diffusion models (GPU only)
+5. **Individual Components**: Loading individual model components separately
+6. **Safetensors**: Direct loading of safetensors files
+7. **PyTorch Files**: Loading of `.pth` and `.bin` files
+8. **Dummy Model**: Fallback dummy model for testing
+
+### Error Messages and Debugging
+The system now provides comprehensive error messages including:
+- Model path details and directory contents
+- Available libraries and their status
+- Device information (CPU/GPU)
+- Helpful tips for troubleshooting
+- Step-by-step loading method attempts
+
+### Common Issues Fixed
+
+#### "Failed to load model with any method"
+**Problem**: Model loading fails on CPU with diffusion models
+**Solution**: 
+- Enhanced CPU-compatible loading methods
+- Automatic fallback to transformers library
+- Support for individual component loading
+- Use `--use_dummy_model` for testing
+
+#### "Text encoder not found, skipping layer removal"
+**Problem**: Component detection fails for Qwen-Image models
+**Solution**:
+- Automatic Qwen-Image architecture detection
+- Smart component mapping for integrated models
+- Enhanced debug output for component detection
+- Proper handling of text processing within main transformer
+
+#### "CPU not supported by diffusers"
+**Problem**: Diffusers library doesn't support CPU loading
+**Solution**:
+- Automatic fallback to CPU-compatible methods
+- Individual component loading for diffusion models
+- Enhanced error handling with helpful tips
+- Multiple loading strategies with graceful degradation
 
 ## License
 
