@@ -859,11 +859,34 @@ class UnifiedPruner(LoggerMixin):
                     threshold = torch.quantile(sample, sparsity)
                 except RuntimeError as e2:
                     if "input tensor is too large" in str(e2):
-                        # Use manual percentile calculation for extremely large tensors
-                        self.log_debug(f"Using manual percentile calculation for extremely large tensor in chunked pruning")
-                        sorted_sample = torch.sort(sample)[0]
-                        percentile_idx = int(sparsity * len(sorted_sample))
-                        threshold = sorted_sample[percentile_idx]
+                        # Use even smaller sample for extremely large tensors
+                        self.log_debug(f"Still too large, using micro sample for extremely large tensor in chunked pruning")
+                        micro_sample_size = min(10000, total_params)  # Use 10K max
+                        indices = torch.randperm(total_params)[:micro_sample_size]
+                        sample = torch.abs(param.data.flatten()[indices])
+                        if sample.dtype not in [torch.float32, torch.float64]:
+                            sample = sample.float()
+                        try:
+                            threshold = torch.quantile(sample, sparsity)
+                        except RuntimeError as e3:
+                            if "input tensor is too large" in str(e3):
+                                # Use nano sample for the most extreme cases
+                                self.log_debug(f"Using nano sample for the most extreme tensor case in chunked pruning")
+                                nano_sample_size = min(1000, total_params)  # Use 1K max
+                                indices = torch.randperm(total_params)[:nano_sample_size]
+                                sample = torch.abs(param.data.flatten()[indices])
+                                if sample.dtype not in [torch.float32, torch.float64]:
+                                    sample = sample.float()
+                                try:
+                                    threshold = torch.quantile(sample, sparsity)
+                                except RuntimeError as e4:
+                                    # Final fallback: manual percentile calculation
+                                    self.log_debug(f"Using manual percentile calculation for extremely large tensor in chunked pruning")
+                                    sorted_sample = torch.sort(sample)[0]
+                                    percentile_idx = int(sparsity * len(sorted_sample))
+                                    threshold = sorted_sample[percentile_idx]
+                            else:
+                                raise e3
                     else:
                         raise e2
             else:
@@ -959,11 +982,34 @@ class UnifiedPruner(LoggerMixin):
                                     threshold = torch.quantile(sample, sparsity)
                                 except RuntimeError as e2:
                                     if "input tensor is too large" in str(e2):
-                                        # Use manual percentile calculation for extremely large tensors
-                                        self.log_debug(f"Using manual percentile calculation for extremely large tensor")
-                                        sorted_sample = torch.sort(sample)[0]
-                                        percentile_idx = int(sparsity * len(sorted_sample))
-                                        threshold = sorted_sample[percentile_idx]
+                                        # Use even smaller sample for extremely large tensors
+                                        self.log_debug(f"Still too large, using micro sample for extremely large tensor")
+                                        micro_sample_size = min(10000, param_total)  # Use 10K max
+                                        indices = torch.randperm(param_total)[:micro_sample_size]
+                                        sample = torch.abs(param.data.flatten()[indices])
+                                        if sample.dtype not in [torch.float32, torch.float64]:
+                                            sample = sample.float()
+                                        try:
+                                            threshold = torch.quantile(sample, sparsity)
+                                        except RuntimeError as e3:
+                                            if "input tensor is too large" in str(e3):
+                                                # Use nano sample for the most extreme cases
+                                                self.log_debug(f"Using nano sample for the most extreme tensor case")
+                                                nano_sample_size = min(1000, param_total)  # Use 1K max
+                                                indices = torch.randperm(param_total)[:nano_sample_size]
+                                                sample = torch.abs(param.data.flatten()[indices])
+                                                if sample.dtype not in [torch.float32, torch.float64]:
+                                                    sample = sample.float()
+                                                try:
+                                                    threshold = torch.quantile(sample, sparsity)
+                                                except RuntimeError as e4:
+                                                    # Final fallback: manual percentile calculation
+                                                    self.log_debug(f"Using manual percentile calculation for extremely large tensor")
+                                                    sorted_sample = torch.sort(sample)[0]
+                                                    percentile_idx = int(sparsity * len(sorted_sample))
+                                                    threshold = sorted_sample[percentile_idx]
+                                            else:
+                                                raise e3
                                     else:
                                         raise e2
                             else:
