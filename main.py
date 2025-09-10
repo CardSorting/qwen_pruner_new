@@ -88,8 +88,16 @@ Examples:
                        help="Only analyze the model, don't prune")
     parser.add_argument("--list_presets", action="store_true",
                        help="List available pruning presets")
+    parser.add_argument("--preserve_architecture", action="store_true", default=True,
+                       help="Preserve model architecture during pruning (default: True)")
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
+    
+    # Data type options
+    parser.add_argument("--model_dtype", choices=["float32", "float16", "bfloat16"], default="float32",
+                       help="Model data type (default: float32)")
+    parser.add_argument("--use_mixed_precision", action="store_true",
+                       help="Enable mixed precision training/inference")
     
     args = parser.parse_args()
     
