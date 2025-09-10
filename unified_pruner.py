@@ -563,9 +563,10 @@ class UnifiedPruner(LoggerMixin):
             layers = list(module.children())
             if layer_idx < len(layers):
                 layer = layers[layer_idx]
-                # Zero out all parameters in the layer
+                # Zero out all parameters in the layer (non-in-place operation)
                 for param in layer.parameters():
-                    param.data.zero_()
+                    with torch.no_grad():
+                        param.data = torch.zeros_like(param.data)
                 self.log_debug(f"Successfully masked layer {layer_idx}")
         except Exception as e:
             self.log_warning(f"Failed to mask layer {layer_idx}: {e}")
@@ -584,7 +585,11 @@ class UnifiedPruner(LoggerMixin):
                         start_idx = head_idx * head_dim
                         end_idx = start_idx + head_dim
                         if end_idx <= param.shape[-1]:
-                            param.data[..., start_idx:end_idx] = 0.0
+                            # Create a copy and modify it (non-in-place operation)
+                            with torch.no_grad():
+                                new_data = param.data.clone()
+                                new_data[..., start_idx:end_idx] = 0.0
+                                param.data = new_data
             
             self.log_debug(f"Successfully masked attention heads: {head_indices}")
         except Exception as e:
@@ -710,6 +715,11 @@ class UnifiedPruner(LoggerMixin):
         """Prune a specific component of the model."""
         self.log_info(f"Pruning {component_name} with {sparsity*100:.1f}% sparsity using {method.value} method")
         
+        # Disable gradients during pruning to prevent autograd issues
+        model.eval()
+        for param in model.parameters():
+            param.requires_grad = False
+        
         # Find the component with proper name mapping
         component = self._find_component_with_mapping(model, component_name)
         if component is None:
@@ -770,7 +780,8 @@ class UnifiedPruner(LoggerMixin):
                         abs_param = torch.abs(param.data)
                         threshold = abs_param.mean() * 0.1  # Simple threshold
                         mask = abs_param > threshold
-                        param.data *= mask.float()
+                        with torch.no_grad():
+                            param.data = param.data * mask.float()
                         self.log_debug(f"Applied fallback pruning to {name}")
                     except Exception as e2:
                         self.log_warning(f"Fallback pruning also failed for {name}: {e2}")
@@ -845,7 +856,10 @@ class UnifiedPruner(LoggerMixin):
             
             # Create mask for this chunk
             mask = torch.abs(chunk) > threshold
-            chunk *= mask.float()
+            
+            # Apply mask non-in-place to avoid autograd issues
+            with torch.no_grad():
+                flat_param[i:end_idx] = chunk * mask.float()
             
             # Count pruned in this chunk
             chunk_pruned = (~mask).sum().item()
@@ -902,10 +916,13 @@ class UnifiedPruner(LoggerMixin):
                         # Clear sample immediately
                         del sample, indices
                         
-                        # Apply pruning directly on CPU
+                        # Apply pruning directly on CPU (non-in-place operation)
                         flat_param = param.data.flatten()
                         mask = torch.abs(flat_param) > threshold
-                        flat_param *= mask.float()
+                        
+                        # Apply mask non-in-place to avoid autograd issues
+                        with torch.no_grad():
+                            param.data = (flat_param * mask.float()).view(param.shape)
                         
                         # Count pruned parameters
                         param_pruned = (~mask).sum().item()
@@ -968,8 +985,9 @@ class UnifiedPruner(LoggerMixin):
                     # Create mask
                     mask = importance > threshold
                     
-                    # Apply mask
-                    param.data *= mask.float()
+                    # Apply mask (non-in-place operation)
+                    with torch.no_grad():
+                        param.data = param.data * mask.float()
                     
                     # Clear intermediate tensors
                     del importance, flat_importance, mask
@@ -1020,8 +1038,9 @@ class UnifiedPruner(LoggerMixin):
                     # Create mask
                     mask = importance > threshold
                     
-                    # Apply mask
-                    param.data *= mask.float()
+                    # Apply mask (non-in-place operation)
+                    with torch.no_grad():
+                        param.data = param.data * mask.float()
                     
                     # Clear intermediate tensors
                     del importance, flat_importance, mask
@@ -1058,9 +1077,10 @@ class UnifiedPruner(LoggerMixin):
             # Use full tensor for smaller tensors
             threshold = torch.quantile(torch.abs(flat_param), sparsity)
         
-        # Create mask and apply
+        # Create mask and apply (non-in-place operation)
         mask = torch.abs(param.data) > threshold
-        param.data *= mask.float()
+        with torch.no_grad():
+            param.data = param.data * mask.float()
         
         # Count pruned parameters
         pruned_count = (~mask).sum().item()
@@ -1915,6 +1935,11 @@ class UnifiedPruner(LoggerMixin):
         """Fallback pruning method that prunes parameters directly when components aren't found."""
         self.log_info("Using fallback parameter pruning method")
         
+        # Disable gradients during pruning to prevent autograd issues
+        model.eval()
+        for param in model.parameters():
+            param.requires_grad = False
+        
         # Get all parameters
         all_params = list(model.parameters())
         if not all_params:
@@ -1935,8 +1960,14 @@ class UnifiedPruner(LoggerMixin):
                 if num_to_prune > 0:
                     # Find smallest values
                     _, indices = torch.topk(flat_param.abs(), num_to_prune, largest=False)
-                    # Set them to zero
-                    flat_param[indices] = 0
+                    
+                    # Create a mask for zeroing out parameters (non-in-place operation)
+                    mask = torch.ones_like(flat_param)
+                    mask[indices] = 0
+                    
+                    # Apply the mask (non-in-place operation)
+                    with torch.no_grad():
+                        param.data = param.data * mask.view(param.shape)
         
         self.log_info(f"Applied fallback pruning with {target_reduction*100:.1f}% parameter reduction")
     
