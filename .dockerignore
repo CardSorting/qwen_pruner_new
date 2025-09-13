@@ -35,16 +35,27 @@ htmlcov/
 .cache/
 .mypy_cache/
 
-# Model and data artifacts
-models/
-model/
-checkpoints/
-output/
-outputs/
-*.pt
-*.pth
-*.bin
-*.safetensors
+# Model and data artifacts (exclude large model files but keep directories)
+models/*.pt
+models/*.pth
+models/*.bin
+models/*.safetensors
+model/*.pt
+model/*.pth
+model/*.bin
+model/*.safetensors
+checkpoints/*.pt
+checkpoints/*.pth
+checkpoints/*.bin
+checkpoints/*.safetensors
+output/*.pt
+output/*.pth
+output/*.bin
+output/*.safetensors
+outputs/*.pt
+outputs/*.pth
+outputs/*.bin
+outputs/*.safetensors
 
 # Local caches (mount at runtime instead)
 /cache/
