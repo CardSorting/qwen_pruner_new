@@ -405,7 +405,59 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"Safetensors loading failed: {e}")
         
-        # Method 4.8: Try loading PyTorch model files directly (CPU-friendly)
+        # Method 4.8: Try loading SDXL models specifically
+        try:
+            self.log_debug("Attempting to load SDXL model...")
+            
+            # Check if this is an SDXL model by looking for specific files
+            if os.path.isfile(model_path) and model_path.endswith('.safetensors'):
+                # Try loading as SDXL checkpoint
+                try:
+                    from safetensors import safe_open
+                    with safe_open(model_path, framework='pt', device='cpu') as f:
+                        # Check if this looks like an SDXL model
+                        keys = list(f.keys())
+                        if any('conditioner.embedders' in key or 'model.diffusion_model' in key for key in keys):
+                            self.log_debug("Detected SDXL model structure")
+                            
+                            # Create a wrapper model that preserves the original structure
+                            class SDXLModelWrapper(nn.Module):
+                                def __init__(self, state_dict):
+                                    super().__init__()
+                                    self._state_dict_data = state_dict
+                                    # Register all parameters with their original names
+                                    for name, tensor in state_dict.items():
+                                        # Convert tensor names to valid parameter names
+                                        param_name = name.replace('.', '_').replace('-', '_')
+                                        self.register_parameter(param_name, nn.Parameter(tensor))
+                                    
+                                    # Store original state dict for saving
+                                    self._original_state_dict = state_dict
+                                
+                                def state_dict(self):
+                                    # Return the original state dict structure
+                                    return self._original_state_dict
+                                
+                                def forward(self, *args, **kwargs):
+                                    # This is a placeholder - the actual forward pass would be handled by diffusers
+                                    return None
+                            
+                            # Load the state dict
+                            state_dict = {}
+                            for key in keys:
+                                state_dict[key] = f.get_tensor(key)
+                            
+                            model = SDXLModelWrapper(state_dict)
+                            self.log_info(f"Loaded SDXL model with {len(keys)} tensors")
+                            return model
+                            
+                except Exception as e:
+                    self.log_debug(f"SDXL loading failed: {e}")
+            
+        except Exception as e:
+            self.log_debug(f"SDXL model detection failed: {e}")
+        
+        # Method 4.9: Try loading PyTorch model files directly (CPU-friendly)
         try:
             self.log_debug("Attempting to load PyTorch model files directly...")
             
@@ -421,17 +473,20 @@ class ModelLoader(LoggerMixin):
         except Exception as e:
             self.log_debug(f"PyTorch direct loading failed: {e}")
         
-        # Method 4.9: Create a dummy model for testing (fallback)
-        try:
-            self.log_debug("Creating dummy model for testing...")
-            model = self._create_dummy_model()
-            self.log_info("Created dummy model for testing")
-            return model
-        except Exception as e:
-            self.log_debug(f"Dummy model creation failed: {e}")
+        # Method 4.9: Create a dummy model for testing (fallback) - ONLY if explicitly requested
+        if kwargs.get('use_dummy_model', False):
+            try:
+                self.log_debug("Creating dummy model for testing (explicitly requested)...")
+                model = self._create_dummy_model()
+                self.log_info("Created dummy model for testing")
+                return model
+            except Exception as e:
+                self.log_debug(f"Dummy model creation failed: {e}")
         
         self.log_debug("All loading methods failed")
-        self.log_debug("Attempted methods: torch.load, directory loading, transformers, diffusers, individual components, safetensors, PyTorch direct, dummy model")
+        self.log_debug("Attempted methods: torch.load, directory loading, transformers, diffusers, individual components, safetensors, PyTorch direct")
+        if kwargs.get('use_dummy_model', False):
+            self.log_debug("Dummy model creation was attempted but failed")
         return None
     
     def _create_dummy_model(self) -> torch.nn.Module:
@@ -618,7 +673,12 @@ class ModelSaver(LoggerMixin):
             
             # Get state dict safely
             try:
-                state_dict = model.state_dict()
+                # Check if this is an SDXL model wrapper
+                if hasattr(model, '_original_state_dict'):
+                    self.log_debug("Using original SDXL state dict structure")
+                    state_dict = model._original_state_dict
+                else:
+                    state_dict = model.state_dict()
                 self.log_debug(f"State dict type: {type(state_dict)}")
                 self.log_debug(f"State dict keys count: {len(state_dict)}")
             except Exception as e:

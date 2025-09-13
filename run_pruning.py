@@ -91,6 +91,72 @@ Examples:
                        help="List available pruning presets")
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
+    parser.add_argument("--preserve_architecture", action="store_true", default=True,
+                       help="Preserve model architecture during pruning")
+    
+    # Data type options
+    parser.add_argument("--model_dtype", type=str, default="float32",
+                       help="Model data type (float32, float16, bfloat16)")
+    parser.add_argument("--use_mixed_precision", action="store_true",
+                       help="Use mixed precision")
+    
+    # Additional optimization options
+    parser.add_argument("--enable_quantization", action="store_true",
+                       help="Enable quantization")
+    parser.add_argument("--enable_compilation", action="store_true",
+                       help="Enable model compilation")
+    parser.add_argument("--enable_memory_optimization", action="store_true", default=True,
+                       help="Enable memory optimization")
+    parser.add_argument("--enable_inference_optimization", action="store_true", default=True,
+                       help="Enable inference optimization")
+    parser.add_argument("--quantization_type", type=str, default="dynamic",
+                       help="Quantization type (dynamic, static, mixed_precision, bfloat16)")
+    parser.add_argument("--compilation_method", type=str, default="trace",
+                       help="Compilation method (trace, script)")
+    parser.add_argument("--enable_gradient_checkpointing", action="store_true",
+                       help="Enable gradient checkpointing")
+    parser.add_argument("--enable_attention_optimization", action="store_true", default=True,
+                       help="Enable attention optimization")
+    parser.add_argument("--enable_fast_math", action="store_true", default=True,
+                       help="Enable fast math")
+    parser.add_argument("--enable_module_fusion", action="store_true",
+                       help="Enable module fusion")
+    
+    # Testing options
+    parser.add_argument("--run_diffusers_test", action="store_true",
+                       help="Run diffusers test after pruning")
+    
+    # Memory management options
+    parser.add_argument("--force_cpu", action="store_true",
+                       help="Force CPU usage")
+    parser.add_argument("--use_dummy_model", action="store_true",
+                       help="Use dummy model for testing")
+    parser.add_argument("--no_unique_names", action="store_true",
+                       help="Don't use unique names for output")
+    parser.add_argument("--clear_gpu_cache", action="store_true",
+                       help="Clear GPU cache before pruning")
+    parser.add_argument("--memory_efficient", action="store_true",
+                       help="Enable memory-efficient pruning")
+    parser.add_argument("--ultra_aggressive_memory", action="store_true",
+                       help="Enable ultra-aggressive memory management")
+    parser.add_argument("--extreme_memory", action="store_true",
+                       help="Enable extreme memory management")
+    parser.add_argument("--pinhole_memory", action="store_true",
+                       help="Enable pinhole memory management")
+    parser.add_argument("--nano_memory", action="store_true",
+                       help="Enable nano memory management")
+    parser.add_argument("--pico_memory", action="store_true",
+                       help="Enable pico memory management")
+    parser.add_argument("--advanced_cpu", action="store_true",
+                       help="Enable advanced CPU processing")
+    parser.add_argument("--high_performance_cpu", action="store_true",
+                       help="Enable high-performance CPU processing")
+    parser.add_argument("--cpu_chunk_size", type=int, default=1000000,
+                       help="CPU chunk size")
+    parser.add_argument("--cpu_sample_size", type=int, default=100000,
+                       help="CPU sample size")
+    parser.add_argument("--cpu_optimization", type=int, default=2,
+                       help="CPU optimization level (0-4)")
     
     args = parser.parse_args()
     

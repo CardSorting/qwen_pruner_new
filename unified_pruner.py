@@ -238,6 +238,11 @@ class UnifiedPruner(LoggerMixin):
         self.log_info("Applying structured pruning...")
         
         try:
+            # Check if this is an SDXL model wrapper
+            if hasattr(model, '_original_state_dict'):
+                self.log_info("Detected SDXL model - applying SDXL-specific pruning")
+                return self._apply_sdxl_pruning(model, config)
+            
             pruned_model = copy.deepcopy(model)
             
             # Remove text encoder layers
@@ -282,6 +287,115 @@ class UnifiedPruner(LoggerMixin):
                 success=False,
                 error_message=error_msg
             )
+    
+    def _apply_sdxl_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
+        """Apply pruning to SDXL models while preserving the original structure."""
+        self.log_info("Applying SDXL-specific pruning...")
+        
+        try:
+            # Get the original state dict
+            original_state_dict = model._original_state_dict.copy()
+            pruned_state_dict = original_state_dict.copy()
+            
+            # Apply unstructured pruning to different components
+            total_pruned = 0
+            total_original = 0
+            
+            # Prune text encoder components
+            if config.text_encoder_sparsity > 0:
+                text_encoder_keys = [k for k in original_state_dict.keys() 
+                                   if 'conditioner.embedders' in k or 'text_encoder' in k]
+                pruned_count, original_count = self._prune_tensors_by_magnitude(
+                    pruned_state_dict, text_encoder_keys, config.text_encoder_sparsity, config.magnitude_threshold
+                )
+                total_pruned += pruned_count
+                total_original += original_count
+                self.log_info(f"Pruned text encoder: {pruned_count}/{original_count} parameters ({pruned_count/original_count*100:.1f}%)")
+            
+            # Prune transformer/diffusion model components
+            if config.transformer_sparsity > 0:
+                transformer_keys = [k for k in original_state_dict.keys() 
+                                  if 'model.diffusion_model' in k or 'transformer' in k]
+                pruned_count, original_count = self._prune_tensors_by_magnitude(
+                    pruned_state_dict, transformer_keys, config.transformer_sparsity, config.magnitude_threshold
+                )
+                total_pruned += pruned_count
+                total_original += original_count
+                self.log_info(f"Pruned transformer: {pruned_count}/{original_count} parameters ({pruned_count/original_count*100:.1f}%)")
+            
+            # Prune VAE components
+            if config.vae_sparsity > 0:
+                vae_keys = [k for k in original_state_dict.keys() 
+                           if 'first_stage_model' in k or 'vae' in k]
+                pruned_count, original_count = self._prune_tensors_by_magnitude(
+                    pruned_state_dict, vae_keys, config.vae_sparsity, config.magnitude_threshold
+                )
+                total_pruned += pruned_count
+                total_original += original_count
+                self.log_info(f"Pruned VAE: {pruned_count}/{original_count} parameters ({pruned_count/original_count*100:.1f}%)")
+            
+            # Create a new model wrapper with the pruned state dict
+            class PrunedSDXLModelWrapper(type(model)):
+                def __init__(self, state_dict):
+                    super().__init__(state_dict)
+                    self._original_state_dict = state_dict
+                
+                def state_dict(self):
+                    return self._original_state_dict
+            
+            pruned_model = PrunedSDXLModelWrapper(pruned_state_dict)
+            
+            # Compute metrics
+            metrics = {
+                'total_parameters_original': total_original,
+                'total_parameters_pruned': total_pruned,
+                'compression_ratio': total_original / (total_original - total_pruned) if total_pruned > 0 else 1.0,
+                'sparsity_achieved': total_pruned / total_original if total_original > 0 else 0.0,
+                'text_encoder_sparsity': config.text_encoder_sparsity,
+                'transformer_sparsity': config.transformer_sparsity,
+                'vae_sparsity': config.vae_sparsity
+            }
+            
+            self.log_info(f"SDXL pruning completed: {total_pruned}/{total_original} parameters pruned ({total_pruned/total_original*100:.1f}%)")
+            
+            return PruningResult(
+                success=True,
+                pruned_model=pruned_model,
+                metrics=metrics
+            )
+            
+        except Exception as e:
+            error_msg = f"Error during SDXL pruning: {e}"
+            self.log_error(error_msg)
+            return PruningResult(
+                success=False,
+                error_message=error_msg
+            )
+    
+    def _prune_tensors_by_magnitude(self, state_dict: dict, tensor_keys: list, target_sparsity: float, threshold: float) -> tuple:
+        """Prune tensors by magnitude and return (pruned_count, original_count)."""
+        if not tensor_keys or target_sparsity <= 0:
+            return 0, 0
+        
+        total_pruned = 0
+        total_original = 0
+        
+        for key in tensor_keys:
+            if key in state_dict:
+                tensor = state_dict[key]
+                original_count = tensor.numel()
+                total_original += original_count
+                
+                # Apply magnitude-based pruning
+                mask = torch.abs(tensor) > threshold
+                pruned_tensor = tensor * mask
+                pruned_count = (tensor != pruned_tensor).sum().item()
+                total_pruned += pruned_count
+                
+                # Update the state dict
+                state_dict[key] = pruned_tensor
+        
+        return total_pruned, total_original
     
     def _apply_unstructured_pruning(self, model: torch.nn.Module, config: PruningConfig) -> PruningResult:
         """Apply unstructured pruning (remove individual weights)."""
