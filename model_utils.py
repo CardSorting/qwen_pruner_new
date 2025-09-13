@@ -535,16 +535,19 @@ class ModelSaver(LoggerMixin):
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     
     def save_model(self, model: torch.nn.Module, output_path: str, 
-                   config: Optional[PruningConfig] = None, **kwargs) -> bool:
+                   config: Optional[PruningConfig] = None, original_model_path: str = None, **kwargs) -> bool:
         """Save the model to the specified path."""
         self.log_info(f"Saving model to: {output_path}")
+        self.log_info(f"Original model path: {original_model_path}")
         
         try:
-            # Create output directory
+            # Create output directory (ensure it's a directory, not a file)
+            if not output_path.endswith('/'):
+                output_path = output_path + '/'
             os.makedirs(output_path, exist_ok=True)
             
             # Save the model
-            self._save_model_files(model, output_path, **kwargs)
+            self._save_model_files(model, output_path, original_model_path=original_model_path, **kwargs)
             
             # Save configuration if provided
             if config is not None:
@@ -560,7 +563,7 @@ class ModelSaver(LoggerMixin):
             self.log_error(f"Error saving model: {e}")
             return False
     
-    def _save_model_files(self, model: torch.nn.Module, output_path: str, **kwargs):
+    def _save_model_files(self, model: torch.nn.Module, output_path: str, original_model_path: str = None, **kwargs):
         """Save model files using different methods."""
         self.log_debug(f"Model type: {type(model).__name__}")
         self.log_debug(f"Model has save_pretrained: {hasattr(model, 'save_pretrained')}")
@@ -593,7 +596,20 @@ class ModelSaver(LoggerMixin):
         
         # Method 2: Save as PyTorch model
         try:
-            model_path = os.path.join(output_path, "model.pt")
+            # Use original model filename if available, otherwise use default
+            if original_model_path:
+                original_filename = os.path.basename(original_model_path)
+                # Keep the original extension or default to .safetensors
+                if original_filename.endswith('.safetensors'):
+                    model_filename = original_filename
+                elif original_filename.endswith(('.pt', '.pth', '.bin')):
+                    model_filename = original_filename.replace('.pt', '.safetensors').replace('.pth', '.safetensors').replace('.bin', '.safetensors')
+                else:
+                    model_filename = original_filename + '.safetensors'
+            else:
+                model_filename = "model.safetensors"
+            
+            model_path = os.path.join(output_path, model_filename)
             self.log_debug(f"Saving model to: {model_path}")
             
             # Ensure model is in eval mode and get state dict
@@ -613,8 +629,32 @@ class ModelSaver(LoggerMixin):
                     state_dict[name] = param.data
                 self.log_debug(f"Created state dict from parameters: {len(state_dict)} keys")
             
-            torch.save(state_dict, model_path)
-            self.log_info("Saved model using torch.save")
+            # Try to save as safetensors first, fallback to torch.save
+            try:
+                import safetensors.torch
+                # Ensure we're saving as .safetensors
+                if not model_path.endswith('.safetensors'):
+                    if model_path.endswith('.pt'):
+                        model_path = model_path.replace('.pt', '.safetensors')
+                    else:
+                        model_path = model_path + '.safetensors'
+                
+                safetensors.torch.save_file(state_dict, model_path)
+                self.log_info("Saved model using safetensors")
+            except ImportError:
+                self.log_warning("safetensors not available, falling back to torch.save")
+                # Change back to .pt for torch.save
+                if model_path.endswith('.safetensors'):
+                    model_path = model_path.replace('.safetensors', '.pt')
+                torch.save(state_dict, model_path)
+                self.log_info("Saved model using torch.save")
+            except Exception as e:
+                self.log_warning(f"safetensors saving failed: {e}, falling back to torch.save")
+                # Change back to .pt for torch.save
+                if model_path.endswith('.safetensors'):
+                    model_path = model_path.replace('.safetensors', '.pt')
+                torch.save(state_dict, model_path)
+                self.log_info("Saved model using torch.save")
         except Exception as e:
             self.log_error(f"PyTorch saving failed: {e}")
             self.log_debug(f"Error type: {type(e)}")

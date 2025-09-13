@@ -37,6 +37,7 @@ htmlcov/
 
 # Model and data artifacts
 models/
+model/
 checkpoints/
 output/
 outputs/

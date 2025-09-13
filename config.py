@@ -80,6 +80,9 @@ class PruningConfig:
     enable_fast_math: bool = True
     enable_module_fusion: bool = False
     
+    # Testing options
+    run_diffusers_test: bool = False
+    
     def to_dict(self) -> Dict[str, Any]:
         """Convert config to dictionary."""
         result = {}

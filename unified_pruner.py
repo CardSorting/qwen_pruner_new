@@ -210,13 +210,17 @@ class UnifiedPruner(LoggerMixin):
                 if use_unique_names:
                     # Generate unique model name to prevent overwriting
                     unique_output_path = self._generate_unique_model_name(output_path, config)
-                    self.model_saver.save_model(result.pruned_model, unique_output_path, config)
+                    self.model_saver.save_model(result.pruned_model, unique_output_path, config, original_model_path=self.model_path)
                     # Update result with the actual saved path
                     result.saved_path = unique_output_path
                 else:
                     # Use original path (may overwrite existing models)
-                    self.model_saver.save_model(result.pruned_model, output_path, config)
+                    self.model_saver.save_model(result.pruned_model, output_path, config, original_model_path=self.model_path)
                     result.saved_path = output_path
+                
+                # Run diffusers test if enabled and model was saved successfully
+                if result.saved_path and config.run_diffusers_test:
+                    self._run_diffusers_test(result.saved_path)
             
             self.log_info("Unified model pruning completed successfully")
             return result
@@ -1808,8 +1812,19 @@ class UnifiedPruner(LoggerMixin):
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
         
         # Extract base directory and name
-        base_dir = os.path.dirname(base_path)
-        base_name = os.path.basename(base_path)
+        # If base_path is a directory (ends with / or is just a directory name), use it as base_dir
+        if base_path.endswith('/') or not os.path.basename(base_path):
+            base_dir = base_path.rstrip('/')
+            base_name = "pruned_model"
+        else:
+            # Check if this is a simple directory name like "output" or "/output"
+            if base_path in ['output', '/output'] or (base_path.startswith('/') and len(base_path.split('/')) == 2):
+                # This is a directory path, not a file path
+                base_dir = base_path
+                base_name = "pruned_model"
+            else:
+                base_dir = os.path.dirname(base_path)
+                base_name = os.path.basename(base_path)
         
         # Create descriptive suffix based on pruning configuration
         suffix_parts = []
@@ -1847,6 +1862,42 @@ class UnifiedPruner(LoggerMixin):
         
         self.log_info(f"Generated unique model name: {unique_name}")
         return unique_path
+    
+    def _run_diffusers_test(self, model_path: str):
+        """Run diffusers test on the pruned model."""
+        try:
+            self.log_info("Running diffusers test on pruned model...")
+            from diffusers_test import run_diffusers_test
+            
+            # Get the directory containing the model
+            if os.path.isdir(model_path):
+                output_dir = model_path
+            else:
+                output_dir = os.path.dirname(model_path)
+            
+            # Find the actual model file
+            if os.path.isdir(model_path):
+                # Look for safetensors file in the directory
+                safetensors_files = [f for f in os.listdir(model_path) if f.endswith('.safetensors')]
+                if safetensors_files:
+                    model_file = os.path.join(model_path, safetensors_files[0])
+                else:
+                    self.log_warning("No safetensors file found in directory")
+                    return
+            else:
+                model_file = model_path
+            
+            # Run the test
+            success = run_diffusers_test(model_file, output_dir)
+            
+            if success:
+                self.log_info("✅ Diffusers test completed successfully")
+            else:
+                self.log_warning("⚠️ Diffusers test completed with warnings")
+                
+        except Exception as e:
+            self.log_error(f"Diffusers test failed: {e}")
+            # Don't fail the overall pruning if test fails
     
     def _micro_chunked_pruning(self, param: torch.nn.Parameter, sparsity: float):
         """Apply micro-chunked pruning for extreme memory constraints."""
@@ -2424,6 +2475,9 @@ def create_pruning_config_from_args(args) -> PruningConfig:
     config.enable_fast_math = args.enable_fast_math
     config.enable_module_fusion = args.enable_module_fusion
     
+    # Testing options
+    config.run_diffusers_test = args.run_diffusers_test
+    
     return config
 
 
@@ -2607,6 +2661,32 @@ Examples:
     
     parser.add_argument("--verbose", "-v", action="store_true",
                        help="Enable verbose logging")
+    
+    # Additional optimization options
+    parser.add_argument("--enable_quantization", action="store_true",
+                       help="Enable quantization optimization")
+    parser.add_argument("--enable_compilation", action="store_true",
+                       help="Enable model compilation optimization")
+    parser.add_argument("--enable_memory_optimization", action="store_true", default=True,
+                       help="Enable memory optimization (default: True)")
+    parser.add_argument("--enable_inference_optimization", action="store_true", default=True,
+                       help="Enable inference optimization (default: True)")
+    parser.add_argument("--quantization_type", choices=["dynamic", "static", "mixed_precision", "bfloat16", "int8", "int4"], 
+                       default="dynamic", help="Type of quantization to apply")
+    parser.add_argument("--compilation_method", choices=["trace", "script", "onnx"], 
+                       default="trace", help="Method for model compilation")
+    parser.add_argument("--enable_gradient_checkpointing", action="store_true",
+                       help="Enable gradient checkpointing for memory efficiency")
+    parser.add_argument("--enable_attention_optimization", action="store_true", default=True,
+                       help="Enable attention mechanism optimization (default: True)")
+    parser.add_argument("--enable_fast_math", action="store_true", default=True,
+                       help="Enable fast math operations (default: True)")
+    parser.add_argument("--enable_module_fusion", action="store_true",
+                       help="Enable module fusion optimization")
+    
+    # Testing options
+    parser.add_argument("--run_diffusers_test", action="store_true",
+                       help="Run diffusers test after pruning completes")
     
     args = parser.parse_args()
     

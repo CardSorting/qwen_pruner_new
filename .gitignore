@@ -1,0 +1,39 @@
+# Model files
+model/*.safetensors
+model/*.bin
+model/*.pt
+model/*.pth
+model/*.ckpt
+
+# Output directory
+output/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+venv/
+env/
+ENV/
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
