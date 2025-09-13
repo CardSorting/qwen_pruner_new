@@ -1,7 +1,7 @@
 {
   "name": "Qwen Model Pruner",
   "description": "Custom Docker environment for Qwen-Image model pruning with GPU support",
-  "image": "eggcellent1/qwen-pruner:gpu",
+  "image": "eggcellent1/qwen-pruner:latest",
   "docker_options": "-e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22 -h qwen-pruner -v /cache:/cache",
   "env": {
     "HF_HOME": "/cache/huggingface",
