@@ -24,15 +24,17 @@ The system provides a **unified pipeline** that combines traditional pruning wit
 
 #### **One-Command Optimization Examples**
 
+Note: `--model_path` accepts either a local path (directory or file) or a Hugging Face repo ID (e.g., `microsoft/resnet-50`). If a repo ID is provided, the model is downloaded automatically to your cache.
+
 ```bash
 # Complete optimization with balanced performance (RECOMMENDED)
-python unified_pruner.py --model_path /path/to/model --preset optimized
+python unified_pruner.py --model_path path_or_repo_id --preset optimized
 
 # Maximum optimization with all techniques enabled
-python unified_pruner.py --model_path /path/to/model --preset ultra_optimized
+python unified_pruner.py --model_path path_or_repo_id --preset ultra_optimized
 
 # Custom optimization pipeline with specific settings
-python unified_pruner.py --model_path /path/to/model \
+python unified_pruner.py --model_path path_or_repo_id \
   --preset balanced \
   --enable_quantization --quantization_type dynamic \
   --enable_compilation --compilation_method trace \
@@ -40,7 +42,7 @@ python unified_pruner.py --model_path /path/to/model \
   --enable_inference_optimization
 
 # Production-ready optimization with quality monitoring
-python unified_pruner.py --model_path /path/to/model \
+python unified_pruner.py --model_path path_or_repo_id \
   --preset aggressive \
   --enable_quantization --quantization_type int8 \
   --enable_compilation --enable_module_fusion \
@@ -110,13 +112,13 @@ Optimized model saved to: ./output/yourmodel_optimized_20241201_143022.pt
 
 ```bash
 # Analyze model structure
-python unified_pruner.py --model_path /path/to/model --analyze_only
+python unified_pruner.py --model_path path_or_repo_id --analyze_only
 
 # Prune with preset (no additional optimizations)
-python unified_pruner.py --model_path /path/to/model --preset aggressive
+python unified_pruner.py --model_path path_or_repo_id --preset aggressive
 
 # Custom pruning
-python unified_pruner.py --model_path /path/to/model --component1_sparsity 0.3 --component2_sparsity 0.4
+python unified_pruner.py --model_path path_or_repo_id --component1_sparsity 0.3 --component2_sparsity 0.4
 
 # List available presets
 python unified_pruner.py --list_presets
@@ -126,16 +128,16 @@ python unified_pruner.py --list_presets
 
 ```bash
 # Use dummy model for testing when real model can't be loaded
-python unified_pruner.py --model_path /path/to/model --preset optimized --use_dummy_model
+python unified_pruner.py --model_path path_or_repo_id --preset optimized --use_dummy_model
 
 # Force CPU processing if GPU loading fails
-python unified_pruner.py --model_path /path/to/model --preset optimized --force_cpu
+python unified_pruner.py --model_path path_or_repo_id --preset optimized --force_cpu
 
 # Combine CPU processing with dummy model for testing
-python unified_pruner.py --model_path /path/to/model --preset optimized --force_cpu --use_dummy_model
+python unified_pruner.py --model_path path_or_repo_id --preset optimized --force_cpu --use_dummy_model
 
 # Analyze only with dummy model
-python unified_pruner.py --model_path /path/to/model --analyze_only --use_dummy_model
+python unified_pruner.py --model_path path_or_repo_id --analyze_only --use_dummy_model
 ```
 
 ### Available Presets
@@ -518,16 +520,16 @@ Beyond traditional pruning, the system includes a comprehensive suite of product
 #### **Usage Examples**
 ```bash
 # Dynamic quantization (recommended)
-python unified_pruner.py --model_path /path/to/model --preset optimized
+python unified_pruner.py --model_path path_or_repo_id --preset optimized
 
 # Static quantization with calibration
-python unified_pruner.py --model_path /path/to/model --enable_quantization --quantization_type static
+python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type static
 
 # Mixed precision (float16)
-python unified_pruner.py --model_path /path/to/model --enable_quantization --quantization_type mixed_precision
+python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type mixed_precision
 
 # INT8 quantization
-python unified_pruner.py --model_path /path/to/model --enable_quantization --quantization_type int8
+python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type int8
 ```
 
 ### 2. Model Compiler (`model_compiler.py`)
@@ -549,13 +551,13 @@ python unified_pruner.py --model_path /path/to/model --enable_quantization --qua
 #### **Usage Examples**
 ```bash
 # TorchScript compilation
-python unified_pruner.py --model_path /path/to/model --enable_compilation --compilation_method trace
+python unified_pruner.py --model_path path_or_repo_id --enable_compilation --compilation_method trace
 
 # With module fusion
-python unified_pruner.py --model_path /path/to/model --enable_compilation --enable_module_fusion
+python unified_pruner.py --model_path path_or_repo_id --enable_compilation --enable_module_fusion
 
 # ONNX export
-python unified_pruner.py --model_path /path/to/model --enable_compilation --compilation_method onnx
+python unified_pruner.py --model_path path_or_repo_id --enable_compilation --compilation_method onnx
 ```
 
 ### 3. Memory Optimizer (`memory_optimizer.py`)
@@ -577,13 +579,13 @@ python unified_pruner.py --model_path /path/to/model --enable_compilation --comp
 #### **Usage Examples**
 ```bash
 # Enable gradient checkpointing
-python unified_pruner.py --model_path /path/to/model --enable_gradient_checkpointing
+python unified_pruner.py --model_path path_or_repo_id --enable_gradient_checkpointing
 
 # Optimize attention memory
-python unified_pruner.py --model_path /path/to/model --enable_attention_optimization
+python unified_pruner.py --model_path path_or_repo_id --enable_attention_optimization
 
 # Advanced memory optimization
-python unified_pruner.py --model_path /path/to/model --enable_memory_optimization
+python unified_pruner.py --model_path path_or_repo_id --enable_memory_optimization
 ```
 
 ### 4. Inference Optimizer (`inference_optimizer.py`)
@@ -606,13 +608,13 @@ python unified_pruner.py --model_path /path/to/model --enable_memory_optimizatio
 #### **Usage Examples**
 ```bash
 # Enable fast math operations
-python unified_pruner.py --model_path /path/to/model --enable_fast_math
+python unified_pruner.py --model_path path_or_repo_id --enable_fast_math
 
 # All inference optimizations
-python unified_pruner.py --model_path /path/to/model --enable_inference_optimization
+python unified_pruner.py --model_path path_or_repo_id --enable_inference_optimization
 
 # Batch processing optimization
-python unified_pruner.py --model_path /path/to/model --enable_inference_optimization
+python unified_pruner.py --model_path path_or_repo_id --enable_inference_optimization
 ```
 
 ### 5. Combined Optimization Presets
@@ -621,7 +623,7 @@ python unified_pruner.py --model_path /path/to/model --enable_inference_optimiza
 #### **Optimized Preset**
 ```bash
 # Balanced optimization with quantization and compilation
-python unified_pruner.py --model_path /path/to/model --preset optimized
+python unified_pruner.py --model_path path_or_repo_id --preset optimized
 ```
 **Includes:**
 - Dynamic quantization
@@ -634,7 +636,7 @@ python unified_pruner.py --model_path /path/to/model --preset optimized
 #### **Ultra-Optimized Preset**
 ```bash
 # Maximum optimization with all techniques
-python unified_pruner.py --model_path /path/to/model --preset ultra_optimized
+python unified_pruner.py --model_path path_or_repo_id --preset ultra_optimized
 ```
 **Includes:**
 - All quantization methods
@@ -1062,3 +1064,82 @@ This implementation represents a **complete transformation** of the optimization
 ## License
 
 This project is part of the Universal Model Optimization System.
+
+## Docker
+
+### Build Images
+
+- **CPU (default):**
+```bash
+docker build -t qwen-pruner:cpu .
+```
+
+- **GPU (CUDA 12.1):**
+```bash
+docker build --target runtime-gpu -t qwen-pruner:gpu .
+```
+
+- **Apple Silicon (build amd64 image):**
+```bash
+docker build --platform=linux/amd64 -t qwen-pruner:cpu .
+```
+
+### Run (CPU)
+
+Mount your model directory and enable persistent caches for faster subsequent runs:
+```bash
+docker run --rm -it \
+  -v /absolute/path/to/your/model:/model \
+  -v $HOME/.cache/huggingface:/cache/huggingface \
+  -v $HOME/.cache/torch:/cache/torch \
+  qwen-pruner:cpu \
+  python unified_pruner.py --model_path /model --preset optimized
+```
+
+Run with a Hugging Face repo ID (no model directory mount needed):
+```bash
+docker run --rm -it \
+  -v $HOME/.cache/huggingface:/cache/huggingface \
+  -v $HOME/.cache/torch:/cache/torch \
+  qwen-pruner:cpu \
+  python unified_pruner.py --model_path "microsoft/resnet-50" --preset optimized
+```
+
+### Run (GPU)
+
+Requires an NVIDIA host with the NVIDIA Container Toolkit installed.
+```bash
+docker run --gpus all --rm -it \
+  -v /absolute/path/to/your/model:/model \
+  -v $HOME/.cache/huggingface:/cache/huggingface \
+  -v $HOME/.cache/torch:/cache/torch \
+  qwen-pruner:gpu \
+  python unified_pruner.py --model_path /model --preset ultra_optimized
+```
+
+Run with a Hugging Face repo ID:
+```bash
+docker run --gpus all --rm -it \
+  -v $HOME/.cache/huggingface:/cache/huggingface \
+  -v $HOME/.cache/torch:/cache/torch \
+  qwen-pruner:gpu \
+  python unified_pruner.py --model_path "runwayml/stable-diffusion-v1-5" --preset ultra_optimized
+```
+
+### Alternate Entrypoints
+
+You can also use `main.py` or `run_pruning.py`:
+```bash
+docker run --rm -it -v /absolute/path/to/your/model:/model qwen-pruner:cpu \
+  python main.py --model_path /model --preset aggressive
+
+docker run --rm -it -v /absolute/path/to/your/model:/model qwen-pruner:cpu \
+  python run_pruning.py --model_path /model --analyze_only
+```
+
+### Notes
+
+- The image defaults to showing CLI help. Pass your full command after the image name.
+- `--model_path` accepts a local path or a Hugging Face repo ID. Repo IDs are auto-downloaded into the mounted caches.
+- Hugging Face and Torch caches are mounted to `/cache/...` inside the container for reuse across runs.
+- For very large models, ensure the mounted host paths have sufficient disk space.

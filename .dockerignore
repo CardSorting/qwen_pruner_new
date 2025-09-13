@@ -1,0 +1,60 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Python packaging
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Virtual environments
+.venv/
+.env/
+venv/
+.env.local
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# OS and editor files
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Tests and reports
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Caches
+.cache/
+.mypy_cache/
+
+# Model and data artifacts
+models/
+checkpoints/
+output/
+outputs/
+*.pt
+*.pth
+*.bin
+*.safetensors
+
+# Local caches (mount at runtime instead)
+/cache/
+
+# Git
+.git/
+.gitignore
+
+# Logs
+logs/
+*.log
+
+# Node (just in case)
+node_modules/
