@@ -40,17 +40,21 @@ echo -e "${GREEN}✅ API key set successfully${NC}"
 echo -e "${YELLOW}🔍 Searching for available GPU offers...${NC}"
 echo "Looking for offers with:"
 echo "- 1 GPU"
-echo "- 50GB+ disk space"
+echo "- 100GB+ disk space"
 echo "- Verified machines"
 echo "- Sorted by price (cheapest first)"
 echo ""
 
 # Search for offers
 echo -e "${BLUE}Available offers:${NC}"
-vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
+vastai search offers 'num_gpus=1 disk_space>=100 verified=True external=False rentable=True' -o 'dph'
 
 echo ""
-echo -e "${YELLOW}💡 To create an instance, copy an offer ID from above and run:${NC}"
+echo -e "${YELLOW}💡 To create an instance using your template, copy an offer ID from above and run:${NC}"
+echo ""
+echo "vastai create instance <OFFER_ID> --template_hash b0d4629c746a29bce22540b8941801bd --disk 50"
+echo ""
+echo -e "${YELLOW}💡 Alternative: Direct image approach (if template doesn't work):${NC}"
 echo ""
 echo "vastai create instance <OFFER_ID> \\"
 echo "  --disk 50 \\"
@@ -63,7 +67,10 @@ echo ""
 
 echo -e "${GREEN}🎯 Quick instance creation (replace <OFFER_ID> with actual ID):${NC}"
 echo ""
-echo "# Example with offer ID 12345:"
+echo "# Using template (recommended):"
+echo "vastai create instance 12345 --template_hash b0d4629c746a29bce22540b8941801bd --disk 50"
+echo ""
+echo "# Direct image approach:"
 echo "vastai create instance 12345 --disk 50 --image eggcellent1/qwen-pruner:gpu --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e TRANSFORMERS_CACHE=/cache/transformers -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'"
 echo ""
 

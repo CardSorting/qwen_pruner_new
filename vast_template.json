@@ -1,0 +1,16 @@
+{
+  "name": "Qwen Model Pruner",
+  "description": "Custom Docker environment for Qwen-Image model pruning with GPU support",
+  "image": "eggcellent1/qwen-pruner:gpu",
+  "docker_options": "-e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22 -h qwen-pruner -v /cache:/cache",
+  "env": {
+    "HF_HOME": "/cache/huggingface",
+    "TORCH_HOME": "/cache/torch",
+    "TRANSFORMERS_CACHE": "/cache/transformers",
+    "PYTHONUNBUFFERED": "1",
+    "CUDA_VISIBLE_DEVICES": "0"
+  },
+  "runtype": "jupyter",
+  "onstart": "#!/bin/bash\npip install jupyter notebook ipywidgets\nmkdir -p /cache/huggingface /cache/torch /cache/transformers\nnohup jupyter notebook --ip=0.0.0.0 --port=8080 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' --NotebookApp.allow_origin='*' &\ntail -f /dev/null",
+  "disk_space": 50
+}

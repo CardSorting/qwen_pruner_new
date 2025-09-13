@@ -35,14 +35,9 @@ echo -e "${YELLOW}🏗️  Creating instance with offer ID: $OFFER_ID${NC}"
 echo "Using image: eggcellent1/qwen-pruner:gpu"
 echo ""
 
-# Create the instance
-vastai create instance "$OFFER_ID" \
-  --disk 50 \
-  --image eggcellent1/qwen-pruner:gpu \
-  --jupyter \
-  --direct \
-  --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e TRANSFORMERS_CACHE=/cache/transformers -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' \
-  --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
+# Create the instance using template (recommended)
+echo -e "${YELLOW}🏗️  Creating instance using template...${NC}"
+vastai create instance "$OFFER_ID" --template_hash b0d4629c746a29bce22540b8941801bd --disk 50
 
 echo ""
 echo -e "${GREEN}✅ Instance creation command sent!${NC}"

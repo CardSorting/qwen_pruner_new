@@ -98,32 +98,77 @@ nohup jupyter notebook --ip=0.0.0.0 --port=8080 --no-browser --allow-root --Note
 tail -f /dev/null
 ```
 
-### Extra Filters
+### Extra Filters (CLI Format)
 ```
 verified=true gpu_display_active=true
 ```
-
-### Disk Space
-**Container disk size:** `50 GB` (recommended for model storage and processing)
 
 ### Docker Repository Authentication
 - **Server:** `docker.io`
 - **Docker Username:** `eggcellent1`
 - **Docker Access Token:** [Your Docker Hub access token]
 
-## Step 3: CLI Command Alternative
+**To get your Docker access token:**
+1. Go to https://hub.docker.com/settings/security
+2. Click "New Access Token"
+3. Give it a name (e.g., "vastai")
+4. Copy the generated token
 
-If you prefer using the CLI to create the instance:
+### Disk Space (Container + Volume)
+- **Container disk size:** `50 GB` (recommended for model storage and processing)
+- **Add recommended volume settings:** ✅ Check this box
+
+## Step 3: Create Template on Vast.ai
+
+### 3.1 Manual Template Creation (Recommended)
+
+1. **Go to Vast.ai Template Creation:**
+   - Visit: https://console.vast.ai/create/
+   - Click on **"Create Template"** or **"Templates"** tab
+
+2. **Fill in all the configuration values** from Step 2 above
+
+3. **Save the template** and note the template hash/ID
+
+### 3.2 Using the Template
+
+Once you have the template hash, you can create instances easily:
 
 ```bash
 # Find an available GPU offer
-vastai search offers --disk 50 --gpu-count 1
+vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
 
-# Create instance (replace <OFFER_ID> with actual offer ID)
-vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:gpu --env HF_HOME=/cache/huggingface --env TORCH_HOME=/cache/torch --env TRANSFORMERS_CACHE=/cache/transformers --env PYTHONUNBUFFERED=1 --env CUDA_VISIBLE_DEVICES=0 --port 8080:8080 --port 22:22
+# Create instance using template (replace <OFFER_ID> and <TEMPLATE_HASH>)
+vastai create instance <OFFER_ID> --template_hash <TEMPLATE_HASH> --disk 50
 ```
 
-## Step 4: Accessing Your Instance
+## Step 4: CLI Command Alternative (Direct Image)
+
+If you prefer using the CLI without templates:
+
+```bash
+# Find an available GPU offer
+vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
+
+# Create instance (replace <OFFER_ID> with actual offer ID)
+vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:gpu --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e TRANSFORMERS_CACHE=/cache/transformers -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
+```
+
+## Step 5: Getting Your Docker Access Token
+
+Before creating the template, you need to get your Docker Hub access token:
+
+1. **Go to Docker Hub Security Settings:**
+   - Visit: https://hub.docker.com/settings/security
+
+2. **Create New Access Token:**
+   - Click **"New Access Token"**
+   - Give it a name: `vastai` or `qwen-pruner`
+   - Copy the generated token
+
+3. **Use the token** in the "Docker Access Token" field when creating your template
+
+## Step 6: Accessing Your Instance
 
 ### SSH Access
 ```bash
@@ -136,7 +181,7 @@ Open your browser and go to:
 http://<instance-ip>:8080
 ```
 
-## Step 5: Using the Pruning System
+## Step 7: Using the Pruning System
 
 ### List Available Presets
 ```bash
@@ -207,7 +252,7 @@ python3 run_pruning.py \
   --output_path /path/to/output
 ```
 
-## Step 6: Monitoring and Troubleshooting
+## Step 8: Monitoring and Troubleshooting
 
 ### Check GPU Status
 ```bash
@@ -232,7 +277,7 @@ docker logs <container_id>
 htop
 ```
 
-## Step 7: File Management
+## Step 9: File Management
 
 ### Uploading Models
 ```bash
