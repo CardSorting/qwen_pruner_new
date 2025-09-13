@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- GPU runtime (CUDA 12.1 + cuDNN8) ----
-ARG TARGETPLATFORM
-FROM --platform=$TARGETPLATFORM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
