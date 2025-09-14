@@ -28,13 +28,13 @@ Note: `--model_path` accepts either a local path (directory or file) or a Huggin
 
 ```bash
 # Complete optimization with balanced performance (RECOMMENDED)
-python unified_pruner.py --model_path path_or_repo_id --preset optimized
+python unified_pruner.py --model_path ./model --preset optimized
 
 # Maximum optimization with all techniques enabled
-python unified_pruner.py --model_path path_or_repo_id --preset ultra_optimized
+python unified_pruner.py --model_path ./model --preset ultra_optimized
 
 # Custom optimization pipeline with specific settings
-python unified_pruner.py --model_path path_or_repo_id \
+python unified_pruner.py --model_path ./model \
   --preset balanced \
   --enable_quantization --quantization_type dynamic \
   --enable_compilation --compilation_method trace \
@@ -42,7 +42,7 @@ python unified_pruner.py --model_path path_or_repo_id \
   --enable_inference_optimization
 
 # Production-ready optimization with quality monitoring
-python unified_pruner.py --model_path path_or_repo_id \
+python unified_pruner.py --model_path ./model \
   --preset aggressive \
   --enable_quantization --quantization_type int8 \
   --enable_compilation --enable_module_fusion \
@@ -112,13 +112,13 @@ Optimized model saved to: ./output/yourmodel_optimized_20241201_143022.pt
 
 ```bash
 # Analyze model structure
-python unified_pruner.py --model_path path_or_repo_id --analyze_only
+python unified_pruner.py --model_path ./model --analyze_only
 
 # Prune with preset (no additional optimizations)
-python unified_pruner.py --model_path path_or_repo_id --preset aggressive
+python unified_pruner.py --model_path ./model --preset aggressive
 
 # Custom pruning
-python unified_pruner.py --model_path path_or_repo_id --component1_sparsity 0.3 --component2_sparsity 0.4
+python unified_pruner.py --model_path ./model --component1_sparsity 0.3 --component2_sparsity 0.4
 
 # List available presets
 python unified_pruner.py --list_presets
@@ -128,16 +128,16 @@ python unified_pruner.py --list_presets
 
 ```bash
 # Use dummy model for testing when real model can't be loaded
-python unified_pruner.py --model_path path_or_repo_id --preset optimized --use_dummy_model
+python unified_pruner.py --model_path ./model --preset optimized --use_dummy_model
 
 # Force CPU processing if GPU loading fails
-python unified_pruner.py --model_path path_or_repo_id --preset optimized --force_cpu
+python unified_pruner.py --model_path ./model --preset optimized --force_cpu
 
 # Combine CPU processing with dummy model for testing
-python unified_pruner.py --model_path path_or_repo_id --preset optimized --force_cpu --use_dummy_model
+python unified_pruner.py --model_path ./model --preset optimized --force_cpu --use_dummy_model
 
 # Analyze only with dummy model
-python unified_pruner.py --model_path path_or_repo_id --analyze_only --use_dummy_model
+python unified_pruner.py --model_path ./model --analyze_only --use_dummy_model
 ```
 
 ### Available Presets
@@ -497,6 +497,57 @@ Your model directory should look like this:
 └── other_model_files...      # Additional model files
 ```
 
+### Downloading Models from Civitai
+
+To download models from Civitai, you'll need an API key and use wget or curl:
+
+#### **Step 1: Get Your Civitai API Key**
+1. Go to [Civitai.com](https://civitai.com) and sign in
+2. Navigate to Account Settings → API Keys
+3. Generate a new API key
+
+#### **Step 2: Download the Model**
+```bash
+# Navigate to your model directory
+cd /path/to/qwen_pruner_new/model
+
+# Download using wget (recommended)
+wget --header="Authorization: Bearer YOUR_API_KEY_HERE" \
+     --max-redirect=5 \
+     --continue \
+     --progress=bar \
+     "https://civitai.com/api/download/models/MODEL_ID?type=Model&format=SafeTensor&size=pruned&fp=fp16" \
+     -O model.safetensors
+
+# Or download using curl
+curl -L -H "Authorization: Bearer YOUR_API_KEY_HERE" \
+     "https://civitai.com/api/download/models/MODEL_ID?type=Model&format=SafeTensor&size=pruned&fp=fp16" \
+     -o model.safetensors
+```
+
+#### **Step 3: Run the Pruner**
+```bash
+# Navigate back to project root
+cd /path/to/qwen_pruner_new
+
+# Run optimization on your downloaded model
+python unified_pruner.py --model_path ./model --preset optimized
+```
+
+**Example with actual model:**
+```bash
+# Download a specific model (replace with your API key and model ID)
+wget --header="Authorization: Bearer b32ca3f3b7770c7f9488f43ab642ce80" \
+     --max-redirect=5 \
+     --continue \
+     --progress=bar \
+     "https://civitai.com/api/download/models/324692?type=Model&format=SafeTensor&size=pruned&fp=fp16" \
+     -O model.safetensors
+
+# Run the pruner
+python unified_pruner.py --model_path ./model --preset optimized
+```
+
 ## Advanced Optimization System
 
 Beyond traditional pruning, the system includes a comprehensive suite of production-ready optimization modules that deliver significant performance improvements:
@@ -520,16 +571,16 @@ Beyond traditional pruning, the system includes a comprehensive suite of product
 #### **Usage Examples**
 ```bash
 # Dynamic quantization (recommended)
-python unified_pruner.py --model_path path_or_repo_id --preset optimized
+python unified_pruner.py --model_path ./model --preset optimized
 
 # Static quantization with calibration
-python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type static
+python unified_pruner.py --model_path ./model --enable_quantization --quantization_type static
 
 # Mixed precision (float16)
-python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type mixed_precision
+python unified_pruner.py --model_path ./model --enable_quantization --quantization_type mixed_precision
 
 # INT8 quantization
-python unified_pruner.py --model_path path_or_repo_id --enable_quantization --quantization_type int8
+python unified_pruner.py --model_path ./model --enable_quantization --quantization_type int8
 ```
 
 ### 2. Model Compiler (`model_compiler.py`)
@@ -551,13 +602,13 @@ python unified_pruner.py --model_path path_or_repo_id --enable_quantization --qu
 #### **Usage Examples**
 ```bash
 # TorchScript compilation
-python unified_pruner.py --model_path path_or_repo_id --enable_compilation --compilation_method trace
+python unified_pruner.py --model_path ./model --enable_compilation --compilation_method trace
 
 # With module fusion
-python unified_pruner.py --model_path path_or_repo_id --enable_compilation --enable_module_fusion
+python unified_pruner.py --model_path ./model --enable_compilation --enable_module_fusion
 
 # ONNX export
-python unified_pruner.py --model_path path_or_repo_id --enable_compilation --compilation_method onnx
+python unified_pruner.py --model_path ./model --enable_compilation --compilation_method onnx
 ```
 
 ### 3. Memory Optimizer (`memory_optimizer.py`)
@@ -579,13 +630,13 @@ python unified_pruner.py --model_path path_or_repo_id --enable_compilation --com
 #### **Usage Examples**
 ```bash
 # Enable gradient checkpointing
-python unified_pruner.py --model_path path_or_repo_id --enable_gradient_checkpointing
+python unified_pruner.py --model_path ./model --enable_gradient_checkpointing
 
 # Optimize attention memory
-python unified_pruner.py --model_path path_or_repo_id --enable_attention_optimization
+python unified_pruner.py --model_path ./model --enable_attention_optimization
 
 # Advanced memory optimization
-python unified_pruner.py --model_path path_or_repo_id --enable_memory_optimization
+python unified_pruner.py --model_path ./model --enable_memory_optimization
 ```
 
 ### 4. Inference Optimizer (`inference_optimizer.py`)
@@ -608,13 +659,13 @@ python unified_pruner.py --model_path path_or_repo_id --enable_memory_optimizati
 #### **Usage Examples**
 ```bash
 # Enable fast math operations
-python unified_pruner.py --model_path path_or_repo_id --enable_fast_math
+python unified_pruner.py --model_path ./model --enable_fast_math
 
 # All inference optimizations
-python unified_pruner.py --model_path path_or_repo_id --enable_inference_optimization
+python unified_pruner.py --model_path ./model --enable_inference_optimization
 
 # Batch processing optimization
-python unified_pruner.py --model_path path_or_repo_id --enable_inference_optimization
+python unified_pruner.py --model_path ./model --enable_inference_optimization
 ```
 
 ### 5. Combined Optimization Presets
@@ -623,7 +674,7 @@ python unified_pruner.py --model_path path_or_repo_id --enable_inference_optimiz
 #### **Optimized Preset**
 ```bash
 # Balanced optimization with quantization and compilation
-python unified_pruner.py --model_path path_or_repo_id --preset optimized
+python unified_pruner.py --model_path ./model --preset optimized
 ```
 **Includes:**
 - Dynamic quantization
@@ -636,7 +687,7 @@ python unified_pruner.py --model_path path_or_repo_id --preset optimized
 #### **Ultra-Optimized Preset**
 ```bash
 # Maximum optimization with all techniques
-python unified_pruner.py --model_path path_or_repo_id --preset ultra_optimized
+python unified_pruner.py --model_path ./model --preset ultra_optimized
 ```
 **Includes:**
 - All quantization methods
