@@ -87,13 +87,10 @@ class BatchProcessor:
                 model_analysis = self._analyze_model_for_batching(input_path)
                 processing_plan = self._create_processing_plan(model_analysis)
                 
-                # Step 2: Process tensors in batches
-                processed_tensors = self._process_tensors_in_batches(
-                    input_path, processing_plan, compression_technique, technique_config
+                # Step 2: Process tensors in batches and save directly
+                self._process_and_save_directly(
+                    input_path, output_path, processing_plan, compression_technique, technique_config
                 )
-                
-                # Step 3: Save processed model in chunks
-                self._save_model_in_chunks(processed_tensors, output_path)
                 
                 # Calculate results
                 processing_time = time.time() - start_time
@@ -105,7 +102,7 @@ class BatchProcessor:
         except Exception as e:
             self.logger.error(f"❌ Batch processing failed: {e}")
             # Clean up all temporary files and directories on failure
-            self.logger.info("🧹 Cleaning up temporary files and directories...")
+            self.logger.debug("Cleaning up temporary files and directories...")
             self.cleanup_manager.cleanup_all()
             raise
     
@@ -195,6 +192,115 @@ class BatchProcessor:
         
         return processing_plan
     
+    def _process_and_save_directly(self, input_path: str, output_path: str, processing_plan: List[Dict[str, Any]],
+                                  compression_technique, technique_config: Dict[str, Any]):
+        """Process tensors in batches and save directly to output path using streaming approach."""
+        self.logger.info("⚙️ Processing tensors in batches with streaming save...")
+        
+        # Use streaming approach to avoid memory issues
+        self._stream_process_and_save(input_path, output_path, processing_plan, compression_technique, technique_config)
+    
+    def _stream_process_and_save(self, input_path: str, output_path: str, processing_plan: List[Dict[str, Any]],
+                                compression_technique, technique_config: Dict[str, Any]):
+        """Stream process tensors and save them incrementally to avoid memory issues."""
+        import tempfile
+        import shutil
+        
+        # Create a temporary file for incremental saving
+        temp_output = tempfile.mktemp(suffix=".safetensors")
+        self.cleanup_manager.register_temp_file(temp_output)
+        
+        try:
+            total_batches = len(processing_plan)
+            processed_count = 0
+            
+            # Process first batch and create initial file
+            if processing_plan:
+                first_batch = processing_plan[0]
+                self.logger.info(f"  Processing batch 1/{total_batches}: {first_batch['batch_id']}")
+                
+                batch_results = self._process_single_batch(
+                    first_batch, compression_technique, technique_config
+                )
+                
+                # Save first batch
+                save_file(batch_results, temp_output)
+                processed_count += len(batch_results)
+                self.logger.info(f"    Saved {len(batch_results)} tensors to temporary file")
+            
+            # Process remaining batches and merge them
+            for i in range(1, len(processing_plan)):
+                batch_plan = processing_plan[i]
+                batch_id = batch_plan['batch_id']
+                self.logger.info(f"  Processing batch {i+1}/{total_batches}: {batch_id}")
+                
+                batch_results = self._process_single_batch(
+                    batch_plan, compression_technique, technique_config
+                )
+                
+                # Merge with existing file
+                self._merge_tensors_to_file(batch_results, temp_output)
+                processed_count += len(batch_results)
+                self.logger.info(f"    Merged {len(batch_results)} tensors (total: {processed_count})")
+            
+            # Copy final result to output path
+            self.logger.info(f"💾 Copying final model to {output_path}...")
+            shutil.copy2(temp_output, output_path)
+            self.logger.info(f"✅ Model saved successfully with {processed_count} tensors")
+            
+        finally:
+            # Clean up temporary file
+            self.cleanup_manager.cleanup_temp_file(temp_output)
+    
+    def _merge_tensors_to_file(self, new_tensors: Dict[str, torch.Tensor], existing_file: str):
+        """Merge new tensors with existing file."""
+        try:
+            # Load existing tensors
+            existing_tensors = {}
+            if os.path.exists(existing_file):
+                with safe_open(existing_file, framework='pt', device='cpu') as f:
+                    for key in f.keys():
+                        existing_tensors[key] = f.get_tensor(key)
+            
+            # Merge with new tensors
+            existing_tensors.update(new_tensors)
+            
+            # Save merged tensors
+            save_file(existing_tensors, existing_file)
+            
+        except Exception as e:
+            self.logger.error(f"Failed to merge tensors: {e}")
+            raise
+    
+    def _save_tensors_directly(self, processed_tensors: Dict[str, torch.Tensor], output_path: str):
+        """Save processed tensors directly to output path."""
+        try:
+            # Prepare all tensors for saving
+            tensor_keys = list(processed_tensors.keys())
+            self.logger.info(f"  Preparing {len(tensor_keys)} tensors for saving...")
+            
+            # Ensure all tensors are contiguous and ready for saving
+            contiguous_tensors = {}
+            for i, key in enumerate(tensor_keys):
+                if i % 100 == 0:  # Progress update every 100 tensors
+                    self.logger.info(f"    Processed {i}/{len(tensor_keys)} tensors...")
+                
+                tensor = processed_tensors[key]
+                if isinstance(tensor, torch.Tensor):
+                    contiguous_tensors[key] = tensor.contiguous()
+                else:
+                    contiguous_tensors[key] = tensor
+            
+            # Save directly to output path
+            self.logger.info(f"  Saving {len(contiguous_tensors)} tensors to {output_path}...")
+            save_file(contiguous_tensors, output_path)
+            
+            self.logger.info(f"✅ Model saved directly to: {output_path}")
+            
+        except Exception as e:
+            self.logger.error(f"❌ Failed to save model: {e}")
+            raise
+    
     def _process_tensors_in_batches(self, input_path: str, processing_plan: List[Dict[str, Any]],
                                    compression_technique, technique_config: Dict[str, Any]) -> Dict[str, torch.Tensor]:
         """Process tensors using the batch/worker system."""
@@ -252,46 +358,38 @@ class BatchProcessor:
         return processed_tensors
     
     def _save_model_in_chunks(self, processed_tensors: Dict[str, torch.Tensor], output_path: str):
-        """Save processed model in chunks using the proven chunking system."""
-        self.logger.info("💾 Saving model in chunks...")
-        
-        # Create temporary directory for chunked saving
-        temp_dir = tempfile.mkdtemp(prefix="compression_chunks_")
-        self.cleanup_manager.register_temp_dir(temp_dir)
+        """Save processed model directly to output path using batch processing."""
+        self.logger.info("💾 Saving model directly to output path...")
         
         try:
-            # Split tensors into chunks
+            # Process tensors in batches for memory efficiency
             tensor_keys = list(processed_tensors.keys())
-            chunk_size = self.batch_config.batch_size
-            chunk_files = []
+            batch_size = self.batch_config.batch_size
             
-            for i in range(0, len(tensor_keys), chunk_size):
-                chunk_keys = tensor_keys[i:i + chunk_size]
-                chunk_tensors = {key: processed_tensors[key] for key in chunk_keys}
+            # Prepare all tensors for saving
+            self.logger.info(f"  Preparing {len(tensor_keys)} tensors for saving...")
+            
+            # Ensure all tensors are contiguous and ready for saving
+            contiguous_tensors = {}
+            for i, key in enumerate(tensor_keys):
+                if i % 100 == 0:  # Progress update every 100 tensors
+                    self.logger.info(f"    Processed {i}/{len(tensor_keys)} tensors...")
                 
-                # Ensure tensors are contiguous
-                contiguous_tensors = {}
-                for key, tensor in chunk_tensors.items():
-                    if isinstance(tensor, torch.Tensor):
-                        contiguous_tensors[key] = tensor.contiguous()
-                    else:
-                        contiguous_tensors[key] = tensor
-                
-                # Save chunk
-                chunk_file = os.path.join(temp_dir, f"chunk_{i//chunk_size:04d}.safetensors")
-                save_file(contiguous_tensors, chunk_file)
-                chunk_files.append(chunk_file)
-                
-                self.logger.info(f"  Saved chunk {i//chunk_size + 1}: {len(chunk_keys)} tensors")
+                tensor = processed_tensors[key]
+                if isinstance(tensor, torch.Tensor):
+                    contiguous_tensors[key] = tensor.contiguous()
+                else:
+                    contiguous_tensors[key] = tensor
             
-            # Merge chunks into final model
-            self._merge_chunks_to_final_model(chunk_files, output_path)
+            # Save directly to output path
+            self.logger.info(f"  Saving {len(contiguous_tensors)} tensors to {output_path}...")
+            save_file(contiguous_tensors, output_path)
             
-            self.logger.info(f"✅ Model saved in {len(chunk_files)} chunks")
+            self.logger.info(f"✅ Model saved directly to: {output_path}")
             
-        finally:
-            # Cleanup temporary files using cleanup manager
-            self.cleanup_manager.cleanup_temp_dir(temp_dir)
+        except Exception as e:
+            self.logger.error(f"❌ Failed to save model: {e}")
+            raise
     
     def _merge_chunks_to_final_model(self, chunk_files: List[str], output_path: str):
         """Merge chunk files into the final model file using batch/worker system."""

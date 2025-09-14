@@ -100,6 +100,10 @@ class FunctionalCompressionPipeline:
                 self.logger.info("💾 Step 4: Saving compressed model...")
                 self._save_compressed_model(technique_results, output_path)
                 
+                # Step 5: Clean up temporary files
+                self.logger.debug("Step 5: Cleaning up temporary files...")
+                self.orchestrator.cleanup()
+                
                 # Calculate final results
                 compressed_size_mb = os.path.getsize(output_path) / (1024 * 1024)
                 compression_ratio = original_size_mb / compressed_size_mb
@@ -128,6 +132,10 @@ class FunctionalCompressionPipeline:
             self.logger.error(f"Functional compression failed: {e}")
             import traceback
             self.logger.error(f"Traceback: {traceback.format_exc()}")
+            
+            # Clean up temporary files on failure
+            self.logger.debug("Cleaning up temporary files after failure...")
+            self.orchestrator.cleanup()
             
             return CompressionResult(
                 success=False,
@@ -225,6 +233,23 @@ class FunctionalCompressionPipeline:
     
     def _save_compressed_model(self, technique_results: Dict[str, Any], output_path: str):
         """Save the final compressed model."""
-        # The final model should already be saved by the last successful step
-        # This method can be used for additional post-processing if needed
-        pass
+        import shutil
+        
+        if not technique_results:
+            self.logger.warning("No compression results to save")
+            return
+        
+        # Get the last successful step result
+        last_step_name = list(technique_results.keys())[-1]
+        last_result = technique_results[last_step_name]
+        
+        # Copy the final model from the last step to the output path
+        temp_output_path = last_result['output_path']
+        
+        if os.path.exists(temp_output_path):
+            self.logger.info(f"   Copying final model from {temp_output_path} to {output_path}")
+            shutil.copy2(temp_output_path, output_path)
+            self.logger.info(f"   ✅ Final model saved to: {output_path}")
+        else:
+            self.logger.error(f"   ❌ Final model not found at: {temp_output_path}")
+            raise FileNotFoundError(f"Final compressed model not found at {temp_output_path}")

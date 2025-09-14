@@ -164,9 +164,17 @@ class QuantizationTechnique(CompressionTechnique):
         if tensor.numel() == 0:
             return False
         
-        # Check tensor magnitude and variance
+        # Check tensor magnitude
         magnitude = torch.norm(tensor).item()
-        variance = torch.var(tensor).item()
+        
+        # Check variance only if tensor has enough elements
+        variance = 0.0
+        if tensor.numel() > 1:
+            try:
+                variance = torch.var(tensor).item()
+            except RuntimeError:
+                # Handle case where variance calculation fails
+                variance = 0.0
         
         # Critical tensors have high magnitude or high variance
         return magnitude > threshold or variance > threshold

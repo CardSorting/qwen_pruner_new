@@ -291,7 +291,7 @@ class CombinedPruneQuantCompressor(LoggerMixin):
             save_file(final_tensors, output_path)
             
             # Clean up temporary files
-            self.log_info("🧹 Cleaning up temporary files...")
+            self.log_debug("Cleaning up temporary files...")
             for batch_file in batch_files:
                 try:
                     os.remove(batch_file)

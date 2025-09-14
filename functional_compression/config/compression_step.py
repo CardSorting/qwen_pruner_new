@@ -1,58 +1,42 @@
 """
-Compression Step Configuration
-==============================
+Compression Step
+===============
 
-Configuration for individual compression steps.
+Defines individual compression steps in the compression pipeline.
 """
 
 from dataclasses import dataclass
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 
 @dataclass
 class CompressionStep:
-    """Configuration for a single compression step."""
-    
+    """Represents a single compression step in the pipeline."""
     name: str
     technique: str
     config: Dict[str, Any]
-    priority: int = 0
+    priority: int = 1
     required: bool = True
-    quality_threshold: float = 0.95
+    quality_threshold: float = 0.9
+    description: Optional[str] = None
     
     def __post_init__(self):
-        """Validate step configuration after initialization."""
+        """Post-initialization validation."""
         if not self.name:
-            raise ValueError("Step name cannot be empty")
-        
+            raise ValueError("Compression step name cannot be empty")
         if not self.technique:
-            raise ValueError("Technique cannot be empty")
-        
-        if not isinstance(self.config, dict):
-            raise ValueError("Config must be a dictionary")
-        
-        if not 0.0 <= self.quality_threshold <= 1.0:
-            raise ValueError("Quality threshold must be between 0.0 and 1.0")
+            raise ValueError("Compression step technique cannot be empty")
+        if self.priority < 1:
+            raise ValueError("Compression step priority must be >= 1")
+        if not 0 <= self.quality_threshold <= 1:
+            raise ValueError("Quality threshold must be between 0 and 1")
     
-    def to_dict(self) -> Dict[str, Any]:
-        """Convert step to dictionary representation."""
-        return {
-            'name': self.name,
-            'technique': self.technique,
-            'config': self.config,
-            'priority': self.priority,
-            'required': self.required,
-            'quality_threshold': self.quality_threshold
-        }
+    def __str__(self) -> str:
+        """String representation of the compression step."""
+        return f"CompressionStep(name='{self.name}', technique='{self.technique}', priority={self.priority})"
     
-    @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> 'CompressionStep':
-        """Create step from dictionary representation."""
-        return cls(
-            name=data['name'],
-            technique=data['technique'],
-            config=data['config'],
-            priority=data.get('priority', 0),
-            required=data.get('required', True),
-            quality_threshold=data.get('quality_threshold', 0.95)
-        )
+    def __repr__(self) -> str:
+        """Detailed string representation."""
+        return (f"CompressionStep(name='{self.name}', technique='{self.technique}', "
+                f"config={self.config}, priority={self.priority}, required={self.required}, "
+                f"quality_threshold={self.quality_threshold})")
