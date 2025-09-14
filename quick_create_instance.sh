@@ -32,7 +32,7 @@ echo -e "${YELLOW}📝 Setting up Vast.ai CLI...${NC}"
 vastai set api-key "$API_KEY"
 
 echo -e "${YELLOW}🏗️  Creating instance with offer ID: $OFFER_ID${NC}"
-echo "Using image: eggcellent1/qwen-pruner:gpu"
+echo "Using image: eggcellent1/qwen-pruner:latest"
 echo ""
 
 # Create the instance using template (recommended)
@@ -48,6 +48,6 @@ echo "2. Once running, note the IP address"
 echo "3. SSH access: ssh root@<instance-ip>"
 echo "4. Jupyter access: http://<instance-ip>:8080"
 echo "5. Upload your model files to /app/models/"
-echo "6. Run pruning: python3 run_pruning.py --model_path /app/models/your-model --preset aggressive"
+echo "6. Run pruning: python3 unified_pruner.py --model_path /app/models/your-model --preset enterprise_high_performance"
 echo ""
 echo -e "${GREEN}🎉 Happy pruning!${NC}"
