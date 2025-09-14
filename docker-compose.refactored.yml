@@ -1,0 +1,117 @@
+version: '3.8'
+
+services:
+  sdxl-pruner-refactored:
+    build:
+      context: .
+      dockerfile: Dockerfile.refactored
+      platforms:
+        - linux/amd64
+    image: sdxl-pruner-refactored:latest
+    container_name: sdxl-pruner-refactored
+    restart: unless-stopped
+    
+    # Environment variables for aggressive chunking
+    environment:
+      - DEBIAN_FRONTEND=noninteractive
+      - PYTHONUNBUFFERED=1
+      - CUDA_VISIBLE_DEVICES=0
+      - TORCH_CUDA_ARCH_LIST=8.0;8.6;8.9;9.0
+      - FORCE_CUDA=1
+      - OMP_NUM_THREADS=16
+      - MKL_NUM_THREADS=16
+      - NUMEXPR_NUM_THREADS=16
+      - OPENBLAS_NUM_THREADS=16
+      - HF_HOME=/cache/huggingface
+      - TORCH_HOME=/cache/torch
+    
+    # Ports
+    ports:
+      - "8888:8888"  # Jupyter Lab
+    
+    # Volumes
+    volumes:
+      - ./models:/app/model:ro          # Read-only models directory
+      - ./output:/app/output:rw         # Read-write output directory
+      - ./cache:/cache:rw               # Cache directory for models and data
+      - ./notebooks:/app/notebooks:rw   # Jupyter notebooks directory
+    
+    # GPU support and resource limits (adjust based on your hardware)
+    deploy:
+      resources:
+        limits:
+          memory: 32G
+          cpus: '16.0'
+        reservations:
+          memory: 16G
+          cpus: '8.0'
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "python", "-c", "import torch; assert torch.cuda.is_available(), 'CUDA not available'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    
+    # Security
+    security_opt:
+      - no-new-privileges:true
+    
+    # User
+    user: "1000:1000"
+    
+    # Working directory
+    working_dir: /app
+    
+    # Command
+    command: ["./startup_refactored.sh"]
+
+  # Optional: Jupyter Lab service (alternative to embedded Jupyter)
+  jupyter-lab:
+    build:
+      context: .
+      dockerfile: Dockerfile.refactored
+    image: sdxl-pruner-refactored:latest
+    container_name: sdxl-pruner-jupyter
+    restart: unless-stopped
+    
+    environment:
+      - DEBIAN_FRONTEND=noninteractive
+      - PYTHONUNBUFFERED=1
+      - CUDA_VISIBLE_DEVICES=0
+      - JUPYTER_ENABLE_LAB=yes
+      - JUPYTER_TOKEN=
+      - JUPYTER_ALLOW_ROOT=1
+    
+    ports:
+      - "8889:8888"  # Different port to avoid conflict
+    
+    volumes:
+      - ./models:/app/model:ro
+      - ./output:/app/output:rw
+      - ./cache:/cache:rw
+      - ./notebooks:/app/notebooks:rw
+    
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root", "--NotebookApp.token=''", "--NotebookApp.password=''"]
+    
+    profiles:
+      - jupyter  # Only start with: docker-compose --profile jupyter up
+
+# Networks
+networks:
+  default:
+    name: sdxl-pruner-network
+
+# Volumes
+volumes:
+  cache:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./cache
