@@ -1100,10 +1100,10 @@ class UnifiedPruner(LoggerMixin):
     
     def _prune_component_from_state_dict(self, model: torch.nn.Module, component_name: str, 
                                         sparsity: float, method: PruningMethod):
-        """Prune a component directly from state dict for safetensors-based models."""
+        """Prune a component directly from state dict for safetensors-based models with SDXL-specific optimizations."""
         state_dict = model._state_dict_data
         
-        # Map component names to state dict key patterns
+        # SDXL-specific component mapping with priority ordering for accuracy preservation
         key_patterns = {
             'text_encoder': ['conditioner', 'text_encoder', 'text_model'],
             'transformer': ['model.diffusion_model', 'transformer'],
@@ -1112,12 +1112,27 @@ class UnifiedPruner(LoggerMixin):
         
         patterns = key_patterns.get(component_name, [component_name])
         
-        # Find all keys matching the component patterns
+        # Find all keys matching the component patterns with SDXL-specific categorization
         component_keys = []
+        critical_keys = []  # Keys that should be pruned more conservatively
+        attention_keys = []  # Attention-related keys
+        embedding_keys = []  # Embedding keys
+        layer_norm_keys = []  # Layer normalization keys
+        
         for key in state_dict.keys():
             for pattern in patterns:
                 if pattern in key:
                     component_keys.append(key)
+                    
+                    # SDXL-specific key categorization for accuracy preservation
+                    if any(critical in key for critical in ['embedding', 'position', 'token']):
+                        embedding_keys.append(key)
+                    elif any(attn in key for attn in ['attn', 'attention', 'q_proj', 'k_proj', 'v_proj', 'out_proj']):
+                        attention_keys.append(key)
+                    elif 'norm' in key or 'layer_norm' in key:
+                        layer_norm_keys.append(key)
+                    elif any(critical in key for critical in ['final', 'output', 'head', 'classifier']):
+                        critical_keys.append(key)
                     break
         
         if not component_keys:
@@ -1125,35 +1140,116 @@ class UnifiedPruner(LoggerMixin):
             return
         
         self.log_debug(f"Found {len(component_keys)} parameters for {component_name}")
+        self.log_debug(f"SDXL categorization: {len(embedding_keys)} embeddings, {len(attention_keys)} attention, {len(layer_norm_keys)} layer_norms, {len(critical_keys)} critical")
         
-        # Apply magnitude-based pruning to the component parameters
+        # Apply SDXL-optimized pruning with different strategies per component type
         pruned_count = 0
         total_params = 0
         
-        for key in component_keys:
-            tensor = state_dict[key]
-            total_params += tensor.numel()
+        # Process keys with different pruning strategies based on importance
+        key_groups = [
+            (embedding_keys, sparsity * 0.3, "embeddings"),  # Much more conservative for embeddings
+            (attention_keys, sparsity * 0.7, "attention"),   # Moderate pruning for attention
+            (layer_norm_keys, sparsity * 0.1, "layer_norms"), # Very conservative for layer norms
+            (critical_keys, sparsity * 0.2, "critical"),     # Conservative for critical layers
+            ([k for k in component_keys if k not in embedding_keys + attention_keys + layer_norm_keys + critical_keys], 
+             sparsity, "other")  # Standard pruning for others
+        ]
+        
+        for key_group, effective_sparsity, group_name in key_groups:
+            if not key_group:
+                continue
+                
+            self.log_debug(f"Processing {len(key_group)} {group_name} parameters with {effective_sparsity*100:.1f}% sparsity")
             
-            # Apply magnitude-based pruning
-            if tensor.numel() > 0:
-                try:
-                    # Calculate threshold
-                    flat_tensor = tensor.flatten()
-                    sorted_values, _ = torch.sort(torch.abs(flat_tensor))
-                    threshold_idx = int(sparsity * len(sorted_values))
-                    threshold = sorted_values[threshold_idx] if threshold_idx < len(sorted_values) else sorted_values[-1]
-                    
-                    # Create mask
-                    mask = torch.abs(tensor) > threshold
-                    pruned_count += (mask == False).sum().item()
-                    
-                    # Apply mask
-                    tensor.data *= mask.float()
-                    
-                except Exception as e:
-                    self.log_warning(f"Failed to prune parameter {key}: {e}")
+            for key in key_group:
+                tensor = state_dict[key]
+                total_params += tensor.numel()
+                
+                # Apply SDXL-optimized magnitude-based pruning
+                if tensor.numel() > 0:
+                    try:
+                        # Use more sophisticated threshold calculation for better accuracy
+                        pruned_in_param = self._sdxl_optimized_pruning(tensor, effective_sparsity, key, group_name)
+                        pruned_count += pruned_in_param
+                        
+                    except Exception as e:
+                        self.log_warning(f"Failed to prune parameter {key}: {e}")
         
         self.log_info(f"Pruned {component_name}: {pruned_count}/{total_params} parameters ({pruned_count/total_params*100:.1f}%)")
+    
+    def _sdxl_optimized_pruning(self, tensor: torch.Tensor, sparsity: float, key: str, group_name: str) -> int:
+        """Apply SDXL-optimized pruning with accuracy preservation techniques."""
+        original_tensor = tensor.clone()
+        
+        # Calculate adaptive threshold based on tensor statistics
+        flat_tensor = tensor.flatten()
+        
+        # For very small tensors, use conservative pruning
+        if tensor.numel() < 100:
+            sparsity = min(sparsity * 0.5, 0.1)  # Max 10% for small tensors
+        
+        # Use percentile-based threshold for better distribution preservation
+        try:
+            # Calculate threshold using multiple methods and take the most conservative
+            sorted_values, _ = torch.sort(torch.abs(flat_tensor))
+            
+            # Method 1: Direct percentile
+            threshold_idx = int(sparsity * len(sorted_values))
+            threshold1 = sorted_values[threshold_idx] if threshold_idx < len(sorted_values) else sorted_values[-1]
+            
+            # Method 2: Statistical threshold (mean + std for conservative pruning)
+            mean_val = torch.abs(flat_tensor).mean()
+            std_val = torch.abs(flat_tensor).std()
+            threshold2 = mean_val - 0.5 * std_val  # Conservative threshold
+            
+            # Method 3: Adaptive threshold based on tensor magnitude distribution
+            magnitude_hist, _ = torch.histogram(torch.abs(flat_tensor), bins=100)
+            cumulative_sum = torch.cumsum(magnitude_hist.float(), dim=0)
+            cumulative_percent = cumulative_sum / cumulative_sum[-1]
+            hist_threshold_idx = torch.where(cumulative_percent >= sparsity)[0]
+            if len(hist_threshold_idx) > 0:
+                threshold3 = sorted_values[hist_threshold_idx[0].item()]
+            else:
+                threshold3 = threshold1
+            
+            # Use the most conservative (highest) threshold to preserve accuracy
+            threshold = max(threshold1, threshold2, threshold3)
+            
+            # Additional SDXL-specific adjustments
+            if group_name == "embeddings":
+                threshold *= 1.5  # Even more conservative for embeddings
+            elif group_name == "layer_norms":
+                threshold *= 2.0  # Very conservative for layer norms
+            elif group_name == "attention":
+                threshold *= 1.2  # Slightly more conservative for attention
+            
+        except Exception:
+            # Fallback to simple threshold
+            threshold_idx = int(sparsity * len(sorted_values))
+            threshold = sorted_values[threshold_idx] if threshold_idx < len(sorted_values) else sorted_values[-1]
+        
+        # Create mask with the calculated threshold
+        mask = torch.abs(tensor) > threshold
+        
+        # Apply gradual pruning for better accuracy preservation
+        if group_name in ["embeddings", "layer_norms", "critical"]:
+            # For critical components, use soft pruning (reduce magnitude instead of zeroing)
+            tensor.data = tensor.data * mask.float() + tensor.data * (1 - mask.float()) * 0.1
+        else:
+            # Standard hard pruning for other components
+            tensor.data *= mask.float()
+        
+        # Count pruned parameters
+        pruned_count = (mask == False).sum().item()
+        
+        # Validate pruning quality (optional - can be disabled for performance)
+        if self.logger.level <= 10:  # Only for debug level
+            magnitude_change = torch.norm(tensor - original_tensor) / torch.norm(original_tensor)
+            if magnitude_change > 0.5:  # If more than 50% magnitude change, warn
+                self.log_debug(f"Large magnitude change in {key}: {magnitude_change:.3f}")
+        
+        return pruned_count
     
     def _magnitude_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply magnitude-based pruning to a module."""

@@ -122,6 +122,57 @@ def create_pruning_presets() -> Dict[str, PruningConfig]:
         max_quality_loss=0.05
     )
     
+    # SDXL-optimized presets for better accuracy preservation
+    presets['sdxl_conservative'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[],
+        transformer_layers_to_remove=[],
+        attention_heads_to_remove={},
+        text_encoder_sparsity=0.08,  # Reduced for conditioner
+        transformer_sparsity=0.12,   # Reduced for model/diffusion_model
+        vae_sparsity=0.03,           # Very conservative for first_stage_model
+        target_memory_gb=7.5,
+        max_quality_loss=0.03,       # Much lower quality loss threshold
+        preserve_architecture=True,
+        enable_quantization=True,
+        quantization_type="dynamic"
+    )
+    
+    presets['sdxl_balanced'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[1, 3],  # Conservative layer removal
+        transformer_layers_to_remove=[2, 4],
+        attention_heads_to_remove={0: [1], 1: [2]},  # Minimal attention head removal
+        text_encoder_sparsity=0.15,
+        transformer_sparsity=0.18,
+        vae_sparsity=0.08,
+        target_memory_gb=5.5,
+        max_quality_loss=0.08,
+        preserve_architecture=True,
+        enable_quantization=True,
+        quantization_type="dynamic"
+    )
+    
+    presets['sdxl_quality'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[],
+        transformer_layers_to_remove=[],
+        attention_heads_to_remove={},
+        text_encoder_sparsity=0.05,  # Very conservative
+        transformer_sparsity=0.06,   # Very conservative
+        vae_sparsity=0.02,           # Minimal VAE pruning
+        target_memory_gb=8.5,
+        max_quality_loss=0.02,       # Minimal quality loss
+        preserve_architecture=True,
+        enable_quantization=True,
+        enable_compilation=True,
+        quantization_type="dynamic",
+        compilation_method="trace"
+    )
+    
     # Balanced preset - moderate pruning
     presets['balanced'] = PruningConfig(
         strategy=PruningStrategy.HYBRID,
@@ -291,6 +342,9 @@ def get_preset_descriptions() -> Dict[str, str]:
     """Get descriptions for pruning presets."""
     return {
         'conservative': 'Minimal pruning with high quality preservation. Best for production use.',
+        'sdxl_conservative': '🎯 SDXL-OPTIMIZED: Conservative pruning specifically tuned for SDXL models. Uses component-aware pruning with 8% conditioner, 12% diffusion model, 3% VAE sparsity. Maximum accuracy preservation.',
+        'sdxl_balanced': '⚖️ SDXL-BALANCED: Balanced pruning for SDXL with moderate layer removal and component-aware sparsity. 15% conditioner, 18% diffusion model, 8% VAE. Good balance of size reduction and quality.',
+        'sdxl_quality': '💎 SDXL-QUALITY: Ultra-conservative SDXL pruning for maximum quality preservation. Minimal sparsity (5% conditioner, 6% diffusion, 2% VAE) with quantization and compilation. Best for quality-critical applications.',
         'balanced': 'Moderate pruning balancing size reduction and quality. Good general purpose.',
         'aggressive': 'Maximum pruning for significant size reduction. May impact quality.',
         'memory_optimized': 'Optimized for minimal memory usage. Significant quality trade-offs.',

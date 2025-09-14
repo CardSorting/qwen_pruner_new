@@ -103,7 +103,9 @@ class ModelAnalyzer(LoggerMixin):
             'num_attention_heads': num_attention_heads,
             'num_parameters': num_parameters,
             'component_type': 'conditioner/text_encoder',
-            'analysis_method': 'state_dict'
+            'analysis_method': 'state_dict',
+            'sdxl_optimized': True,
+            'pruning_recommendation': 'conservative' if num_layers < 8 else 'moderate'
         }
     
     def _analyze_transformer_from_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> Dict[str, Any]:
@@ -160,7 +162,9 @@ class ModelAnalyzer(LoggerMixin):
             'head_dimension': head_dim,
             'num_parameters': num_parameters,
             'component_type': 'model/transformer',
-            'analysis_method': 'state_dict'
+            'analysis_method': 'state_dict',
+            'sdxl_optimized': True,
+            'pruning_recommendation': 'conservative' if num_layers < 20 else 'moderate'
         }
     
     def _analyze_vae_from_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> Dict[str, Any]:
@@ -182,7 +186,9 @@ class ModelAnalyzer(LoggerMixin):
             'num_parameters': num_parameters,
             'latent_dimension': latent_dim,
             'component_type': 'first_stage_model/vae',
-            'analysis_method': 'state_dict'
+            'analysis_method': 'state_dict',
+            'sdxl_optimized': True,
+            'pruning_recommendation': 'very_conservative'  # VAE should be pruned very conservatively
         }
     
     def _get_basic_model_info_from_state_dict(self, state_dict: Dict[str, torch.Tensor], component_type: str) -> Dict[str, Any]:
