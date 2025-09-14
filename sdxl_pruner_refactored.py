@@ -24,6 +24,11 @@ from performance_monitor import PerformanceMonitor
 from sdxl_config import SDXLPruningConfig
 from pruning_types import PruningResult, PruningMetrics, ModelAnalysis
 
+# Import worker system components
+from worker_system_startup import initialize_worker_system, get_worker_manager
+from worker_pool_coordinator import get_worker_pool_coordinator, start_coordinator
+from queue_worker_manager import Task, TaskPriority, submit_tensor_task, submit_batch_task
+
 
 class RefactoredSDXLPruner(LoggerMixin):
     """Refactored SDXL pruner with modular components."""
@@ -46,8 +51,16 @@ class RefactoredSDXLPruner(LoggerMixin):
         self.batch_scheduler = SimpleBatchScheduler(component_configs['batch'])
         self.performance_monitor = PerformanceMonitor()
         
-        # Initialize worker pool for parallel processing
+        # Initialize worker system for parallel processing
+        self.worker_system_initialized = False
+        self.worker_manager = None
+        self.coordinator = None
+        
         if self.config.enable_parallel_processing:
+            self._initialize_worker_system()
+        
+        # Legacy worker pool for backward compatibility
+        if self.config.enable_parallel_processing and not self.worker_system_initialized:
             self.worker_pool = ThreadPoolExecutor(max_workers=self.config.max_workers)
         else:
             self.worker_pool = None
@@ -63,6 +76,25 @@ class RefactoredSDXLPruner(LoggerMixin):
         self.log_info(f"Memory budget: {self.config.memory_budget_gb}GB")
         self.log_info(f"Max workers: {self.config.max_workers}")
         self.log_info(f"Parallel processing: {self.config.enable_parallel_processing}")
+        self.log_info(f"Worker system initialized: {self.worker_system_initialized}")
+    
+    def _initialize_worker_system(self):
+        """Initialize the worker system for parallel processing."""
+        try:
+            # Initialize worker system
+            self.worker_system_initialized = initialize_worker_system()
+            
+            if self.worker_system_initialized:
+                self.worker_manager = get_worker_manager()
+                self.coordinator = get_worker_pool_coordinator()
+                self.coordinator.start()
+                self.log_info("✅ Worker system initialized successfully")
+            else:
+                self.log_warning("⚠️ Failed to initialize worker system, falling back to legacy worker pool")
+                
+        except Exception as e:
+            self.log_error(f"Error initializing worker system: {e}")
+            self.worker_system_initialized = False
     
     def prune_model(self, config: SDXLPruningConfig, output_path: Optional[str] = None, 
                    use_dummy_model: bool = False, use_unique_names: bool = True, 
@@ -162,7 +194,9 @@ class RefactoredSDXLPruner(LoggerMixin):
         total_original = 0
         
         # Process batches with modular tensor processor
-        if self.config.enable_parallel_processing and self.worker_pool:
+        if self.config.enable_parallel_processing and self.worker_system_initialized:
+            results = self._process_batches_with_worker_system(batches, sparsity)
+        elif self.config.enable_parallel_processing and self.worker_pool:
             results = self._process_batches_parallel(batches, sparsity)
         else:
             results = self._process_batches_sequential(batches, sparsity)
@@ -180,6 +214,46 @@ class RefactoredSDXLPruner(LoggerMixin):
         self.log_info(f"📊 Processed {len(batches)} batches")
         
         return total_pruned, total_original
+    
+    def _process_batches_with_worker_system(self, batches: List[List[Tuple[str, torch.Tensor]]], 
+                                          sparsity: float) -> List[Tuple[int, int]]:
+        """Process batches using the new worker system."""
+        self.log_info(f"🚀 Processing {len(batches)} batches with worker system")
+        
+        # Create tasks for each batch
+        tasks = []
+        for i, batch in enumerate(batches):
+            task = Task(
+                id=f"batch_{i}",
+                function=self._process_single_batch,
+                args=(batch, sparsity),
+                priority=TaskPriority.NORMAL,
+                metadata={'batch_index': i, 'batch_size': len(batch)}
+            )
+            tasks.append(task)
+        
+        # Submit tasks to worker system
+        futures = []
+        for task in tasks:
+            future = submit_batch_task(
+                task.function,
+                *task.args,
+                priority=task.priority,
+                task_id=task.id
+            )
+            futures.append(future)
+        
+        # Collect results
+        results = []
+        for i, future in enumerate(futures):
+            try:
+                result = future.result()
+                results.append(result)
+            except Exception as e:
+                self.log_error(f"Batch {i} failed: {e}")
+                results.append((0, 0))
+        
+        return results
     
     def _process_batches_parallel(self, batches: List[List[Tuple[str, torch.Tensor]]], 
                                  sparsity: float) -> List[Tuple[int, int]]:
@@ -344,6 +418,33 @@ class RefactoredSDXLPruner(LoggerMixin):
             error_msg = f"Error during model analysis: {e}"
             self.log_error(error_msg)
             raise ValueError(error_msg)
+    
+    def cleanup(self):
+        """Cleanup resources and shutdown worker system."""
+        try:
+            if self.worker_system_initialized and self.coordinator:
+                self.coordinator.stop()
+                self.log_info("✅ Worker system coordinator stopped")
+            
+            if self.worker_pool:
+                self.worker_pool.shutdown(wait=True)
+                self.log_info("✅ Legacy worker pool shutdown")
+            
+            # Cleanup memory manager
+            if hasattr(self.memory_manager, 'cleanup'):
+                self.memory_manager.cleanup()
+            
+            self.log_info("✅ RefactoredSDXLPruner cleanup completed")
+            
+        except Exception as e:
+            self.log_error(f"Error during cleanup: {e}")
+    
+    def __del__(self):
+        """Destructor to ensure cleanup."""
+        try:
+            self.cleanup()
+        except:
+            pass  # Ignore errors during destruction
 
 
 def main():

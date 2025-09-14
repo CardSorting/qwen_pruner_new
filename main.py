@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sdxl_pruner import SDXLPruner
 from sdxl_config import create_sdxl_presets, get_sdxl_preset_descriptions, SDXLPruningConfig, SDXLPruningStrategy
 from memory_utils import MemoryUtils
+from worker_system_startup import initialize_worker_system, shutdown_worker_system
 
 
 def main():
@@ -149,6 +150,11 @@ Examples:
     memory_utils = MemoryUtils()
     memory_utils.print_memory_usage("Initial")
     
+    # Initialize worker system
+    print("🚀 Initializing worker system...")
+    if not initialize_worker_system():
+        print("⚠️ Failed to initialize worker system, continuing with legacy processing")
+    
     try:
         # Initialize unified pruner
         pruner = SDXLPruner(args.model_path)
@@ -204,6 +210,12 @@ Examples:
     except Exception as e:
         print(f"Error: {e}")
         return 1
+    
+    finally:
+        # Shutdown worker system
+        print("🛑 Shutting down worker system...")
+        shutdown_worker_system()
+        print("✅ Worker system shutdown complete")
 
 
 

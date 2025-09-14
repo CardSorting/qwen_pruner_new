@@ -41,7 +41,7 @@ RUN pip install --no-cache-dir --upgrade pip \
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---- Runtime stage ----
-FROM --platform=linux/amd64 nvidia/cuda:12.4.1-cudnn8-runtime-ubuntu22.04
+FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -55,7 +55,14 @@ ENV DEBIAN_FRONTEND=noninteractive \
     OMP_NUM_THREADS=16 \
     MKL_NUM_THREADS=16 \
     NUMEXPR_NUM_THREADS=16 \
-    OPENBLAS_NUM_THREADS=16
+    OPENBLAS_NUM_THREADS=16 \
+    # Worker system configuration
+    TENSOR_WORKERS=4 \
+    BATCH_WORKERS=8 \
+    MEMORY_WORKERS=2 \
+    CUDA_WORKERS=2 \
+    WORKER_MONITORING_INTERVAL=5.0 \
+    WORKER_ENABLE_MONITORING=true
 
 # Install minimal runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -99,6 +106,19 @@ COPY batch_scheduler.py ./
 COPY performance_monitor.py ./
 COPY optimization_config.py ./
 
+# Worker system modules (refactored)
+COPY worker_types.py ./
+COPY priority_queue.py ./
+COPY worker_pool_config.py ./
+COPY worker_pool.py ./
+COPY queue_worker_manager_core.py ./
+COPY worker_convenience.py ./
+COPY queue_worker_manager.py ./
+COPY worker_system_startup.py ./
+COPY worker_pool_coordinator.py ./
+COPY worker_monitor.py ./
+COPY start_worker_system.py ./
+
 # Legacy modules (for compatibility)
 COPY sdxl_pruner.py ./
 COPY sdxl_config.py ./
@@ -119,10 +139,14 @@ COPY inference_optimizer.py ./
 COPY README.md ./
 COPY REFACTORING_SUMMARY.md ./
 COPY AGGRESSIVE_CHUNKING_SUMMARY.md ./
+COPY WORKER_SYSTEM_README.md ./
+COPY QUEUE_MANAGER_REFACTORING_SUMMARY.md ./
 
-# Startup scripts
+# Startup scripts and examples
 COPY startup.sh ./
 COPY startup_refactored.sh ./
+COPY example_worker_usage.py ./
+COPY test_worker_system.py ./
 
 # Make startup scripts executable
 RUN chmod +x startup.sh startup_refactored.sh
@@ -138,13 +162,18 @@ USER appuser
 # Expose Jupyter port
 EXPOSE 8888
 
-# Health check for CUDA and refactored system
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+# Health check for CUDA, refactored system, and worker system
+HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD python -c "import torch; import sys; \
     assert torch.cuda.is_available(), 'CUDA not available'; \
     assert torch.cuda.device_count() > 0, 'No CUDA devices found'; \
     print(f'CUDA devices: {torch.cuda.device_count()}'); \
-    print('Refactored SDXL Pruner system ready')"
+    from worker_system_startup import is_worker_system_initialized; \
+    assert is_worker_system_initialized(), 'Worker system not initialized'; \
+    from queue_worker_manager import get_system_status; \
+    status = get_system_status(); \
+    assert status['running'], 'Worker system not running'; \
+    print('Refactored SDXL Pruner with Worker System ready')"
 
 # Default command - use refactored startup script
 CMD ["./startup_refactored.sh"]

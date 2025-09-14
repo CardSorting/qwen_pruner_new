@@ -72,6 +72,67 @@ except Exception as e:
     exit(1)
 "
 
+# Initialize and start worker system
+echo ""
+echo "🚀 Initializing Worker System..."
+python -c "
+import os
+from worker_system_startup import initialize_worker_system, get_worker_manager
+from worker_pool_coordinator import start_coordinator
+from worker_monitor import start_monitoring
+
+try:
+    # Get worker configuration from environment
+    worker_config = {}
+    if os.getenv('TENSOR_WORKERS'):
+        worker_config['tensor_processing'] = {'max_workers': int(os.getenv('TENSOR_WORKERS'))}
+    if os.getenv('BATCH_WORKERS'):
+        worker_config['batch_processing'] = {'max_workers': int(os.getenv('BATCH_WORKERS'))}
+    if os.getenv('MEMORY_WORKERS'):
+        worker_config['memory_management'] = {'max_workers': int(os.getenv('MEMORY_WORKERS'))}
+    if os.getenv('CUDA_WORKERS'):
+        worker_config['cuda_processing'] = {'max_workers': int(os.getenv('CUDA_WORKERS'))}
+    
+    # Initialize worker system
+    if initialize_worker_system(worker_config):
+        print('✅ Worker system initialized successfully')
+        
+        # Start coordinator
+        from worker_pool_coordinator import get_worker_pool_coordinator
+        coordinator = get_worker_pool_coordinator()
+        coordinator.start()
+        print('✅ Worker pool coordinator started')
+        
+        # Start monitoring if enabled
+        if os.getenv('WORKER_ENABLE_MONITORING', 'true').lower() == 'true':
+            monitoring_interval = float(os.getenv('WORKER_MONITORING_INTERVAL', '5.0'))
+            start_monitoring(monitoring_interval)
+            print(f'✅ Worker monitoring started (interval: {monitoring_interval}s)')
+        
+        # Print worker system status
+        manager = get_worker_manager()
+        status = manager.get_all_stats()
+        print(f'📊 Worker System Status:')
+        print(f'   Total Pools: {status[\"global\"][\"total_pools\"]}')
+        print(f'   System Running: {status[\"global\"][\"running\"]}')
+        
+        for pool_name, pool_stats in status.items():
+            if pool_name != 'global':
+                active_tasks = pool_stats['pool_stats']['active_tasks']
+                queue_size = sum(pool_stats['queue_stats'].values()) if isinstance(pool_stats['queue_stats'], dict) else pool_stats['queue_stats'].get('total', 0)
+                print(f'   {pool_name}: {active_tasks} active, {queue_size} queued')
+        
+    else:
+        print('❌ Failed to initialize worker system')
+        exit(1)
+        
+except Exception as e:
+    print(f'❌ Worker system initialization error: {e}')
+    import traceback
+    traceback.print_exc()
+    exit(1)
+"
+
 # Check if model directory exists and has models
 echo ""
 echo "📁 Checking for models..."
@@ -117,6 +178,22 @@ echo ""
 echo "  # List available presets"
 echo "  python sdxl_pruner_refactored.py --list_presets"
 echo ""
+echo "Worker System Commands:"
+echo "  # Check worker system status"
+echo "  python start_worker_system.py --status"
+echo ""
+echo "  # Export worker system metrics"
+echo "  python start_worker_system.py --export-metrics /app/output/worker_metrics.json"
+echo ""
+echo "  # Start worker system with custom configuration"
+echo "  python start_worker_system.py --tensor-workers 8 --batch-workers 12 --monitoring-interval 10"
+echo ""
+echo "  # Example worker system usage"
+echo "  python example_worker_usage.py"
+echo ""
+echo "  # Test worker system"
+echo "  python test_worker_system.py"
+echo ""
 
 # Start Jupyter Lab for interactive use
 echo "🚀 Starting Jupyter Lab for interactive development..."
@@ -139,5 +216,34 @@ sleep 5
 echo "📊 Jupyter Lab Status:"
 jupyter lab list 2>/dev/null || echo "   Starting Jupyter Lab..."
 
+# Set up graceful shutdown handler
+cleanup() {
+    echo ""
+    echo "🛑 Shutting down worker system..."
+    python -c "
+try:
+    from worker_system_startup import shutdown_worker_system
+    from worker_pool_coordinator import stop_coordinator
+    from worker_monitor import stop_monitoring
+    
+    stop_monitoring()
+    stop_coordinator()
+    shutdown_worker_system()
+    print('✅ Worker system shutdown complete')
+except Exception as e:
+    print(f'⚠️ Error during shutdown: {e}')
+"
+    echo "✅ Cleanup complete"
+    exit 0
+}
+
+# Set up signal handlers
+trap cleanup SIGTERM SIGINT
+
 # Keep the container alive
+echo "🔄 Container is running. Press Ctrl+C to stop."
+echo "   Use 'docker exec -it <container_name> bash' to access the container"
+echo "   Worker system is ready for processing tasks"
+echo ""
+
 tail -f /dev/null

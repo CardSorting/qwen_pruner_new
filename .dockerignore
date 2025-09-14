@@ -5,6 +5,9 @@
 
 # Documentation
 *.md
+!README.md
+!REFACTORING_SUMMARY.md
+!AGGRESSIVE_CHUNKING_SUMMARY.md
 docs/
 *.txt
 !requirements*.txt
