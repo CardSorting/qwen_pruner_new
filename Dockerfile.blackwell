@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# Optimized Dockerfile for NVIDIA RTX PRO 6000 Blackwell Workstation Edition
-# Multi-stage build optimized for faster builds and smaller final image
+# Ultra-optimized Dockerfile for NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+# Aggressive optimizations for maximum build speed
 
 # ---- Build stage ----
 FROM --platform=linux/amd64 python:3.10-slim AS builder
@@ -9,10 +9,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_DEFAULT_TIMEOUT=100 \
+    PIP_DEFAULT_TIMEOUT=60 \
     PIP_INDEX_URL=https://pypi.org/simple/ \
     TORCH_CUDA_ARCH_LIST="9.0" \
-    FORCE_CUDA="1"
+    FORCE_CUDA="1" \
+    PIP_FIND_LINKS=https://download.pytorch.org/whl/cu121
 
 # Install build dependencies and create virtual environment in one layer
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -27,17 +28,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Copy requirements first for better caching
-COPY requirements.txt ./
+# Copy optimized requirements first for better caching
+COPY requirements.optimized.txt ./requirements.txt
 
-# Install PyTorch with CUDA 12.1 support for RTX PRO 6000 Blackwell
-# Using latest stable PyTorch with better CUDA support
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
-    && pip install --no-cache-dir torch torchvision torchaudio \
-    --index-url https://download.pytorch.org/whl/cu121
+# Ultra-fast PyTorch installation with pre-built wheels
+RUN pip install --no-cache-dir --upgrade pip==23.3.1 setuptools==69.0.3 wheel==0.42.0 \
+    && pip install --no-cache-dir --no-deps \
+        torch==2.1.2+cu121 \
+        torchvision==0.16.2+cu121 \
+        torchaudio==2.1.2+cu121 \
+        --index-url https://download.pytorch.org/whl/cu121
 
-# Install other dependencies in optimized order
-RUN pip install --no-cache-dir -r requirements.txt
+# Install essential dependencies with parallel processing
+RUN pip install --no-cache-dir --no-build-isolation -r requirements.txt
+
+# Install optional dependencies (can be skipped for faster builds)
+ARG SKIP_OPTIONAL=false
+RUN if [ "$SKIP_OPTIONAL" != "true" ]; then \
+        pip install --no-cache-dir matplotlib==3.7.2 seaborn==0.12.2 datasets==2.14.6 evaluate==0.4.1; \
+    else \
+        echo "Skipping optional dependencies for faster build"; \
+    fi
 
 # ---- Runtime stage ----
 FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04

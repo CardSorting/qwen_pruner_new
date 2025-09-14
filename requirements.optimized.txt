@@ -1,0 +1,18 @@
+# Optimized requirements for fast builds while maintaining functionality
+# Includes all dependencies actually used by the application
+
+# Core dependencies (essential)
+numpy==1.24.3
+psutil==5.9.5
+
+# Model loading and processing dependencies (essential for transformers/diffusers)
+transformers==4.35.2
+diffusers==0.24.0
+safetensors==0.4.0
+accelerate==0.24.1
+
+# Essential utilities
+tqdm==4.66.1
+
+# Note: PyTorch is installed separately in Dockerfile for CUDA support
+# Note: matplotlib, seaborn, datasets, evaluate are optional and can be installed later if needed

@@ -1,0 +1,15 @@
+# Minimal requirements for faster builds
+# Core dependencies only - essential packages
+
+# Core ML dependencies
+numpy==1.24.3
+transformers==4.35.2
+diffusers==0.24.0
+accelerate==0.24.1
+
+# Essential utilities
+tqdm==4.66.1
+psutil==5.9.5
+
+# Note: PyTorch installed separately in Dockerfile for CUDA support
+# Note: matplotlib, seaborn, datasets, evaluate removed for faster builds
