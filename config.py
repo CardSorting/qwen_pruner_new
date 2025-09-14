@@ -226,6 +226,35 @@ def create_pruning_presets() -> Dict[str, PruningConfig]:
         enable_module_fusion=True
     )
     
+    # Enterprise high-performance preset - optimized for high-spec systems (1000GB+ RAM, RTX 4090+)
+    presets['enterprise_high_performance'] = PruningConfig(
+        strategy=PruningStrategy.HYBRID,
+        method=PruningMethod.MAGNITUDE,
+        text_encoder_layers_to_remove=[2, 4],  # Conservative layer removal
+        transformer_layers_to_remove=[1, 3],   # Conservative layer removal
+        attention_heads_to_remove={0: [2, 4], 1: [1, 3]},  # Conservative head removal
+        text_encoder_sparsity=0.2,    # Moderate sparsity for quality preservation
+        transformer_sparsity=0.25,    # Moderate sparsity for quality preservation
+        vae_sparsity=0.1,             # Low VAE sparsity to preserve generation quality
+        target_memory_gb=8.0,         # Higher target memory for high-spec systems
+        max_quality_loss=0.08,        # Very low quality loss for enterprise use
+        enable_quantization=True,
+        enable_compilation=True,
+        enable_memory_optimization=True,
+        enable_inference_optimization=True,
+        quantization_type="dynamic",  # Dynamic quantization for better quality
+        compilation_method="trace",
+        enable_gradient_checkpointing=False,  # Disabled for high-memory systems
+        enable_attention_optimization=True,
+        enable_fast_math=True,
+        enable_module_fusion=True,
+        model_dtype="float16",        # Use float16 for better performance on high-spec systems
+        use_mixed_precision=True,     # Enable mixed precision
+        preserve_architecture=True,   # Ensure architecture preservation
+        adaptive_pruning=True,        # Enable adaptive pruning for better results
+        fine_tune_after_pruning=True  # Enable fine-tuning for optimal quality
+    )
+    
     return presets
 
 
@@ -238,7 +267,8 @@ def get_preset_descriptions() -> Dict[str, str]:
         'memory_optimized': 'Optimized for minimal memory usage. Significant quality trade-offs.',
         'progressive': 'Step-by-step pruning with quality monitoring. Most controlled approach.',
         'optimized': 'Balanced pruning with additional optimizations (quantization, compilation). Best performance.',
-        'ultra_optimized': 'Maximum pruning with all optimizations enabled. Extreme performance gains.'
+        'ultra_optimized': 'Maximum pruning with all optimizations enabled. Extreme performance gains.',
+        'enterprise_high_performance': 'Optimized for high-spec systems (1000GB+ RAM, RTX 4090+). Maximum performance with minimal quality loss. Uses 95% GPU memory and large batch sizes.'
     }
 
 

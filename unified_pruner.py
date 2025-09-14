@@ -99,8 +99,19 @@ class UnifiedPruner(LoggerMixin):
         self.cpu_parallel_processing = True  # Enable parallel processing on CPU
         self.cpu_optimization_level = 2  # CPU optimization level (0-3)
         
+        # Dynamic batch sizing based on available resources
+        self.dynamic_batch_sizing = True
+        self.max_batch_size = 32  # Default max batch size
+        self.optimal_batch_size = 8  # Default optimal batch size
+        self.gpu_memory_fraction = 0.70  # Default GPU memory fraction
+        
         # Auto-detect high-memory systems and optimize accordingly
         self._auto_optimize_for_high_memory()
+        
+        # Calculate optimal batch sizes based on system resources
+        if self.dynamic_batch_sizing:
+            self._calculate_optimal_batch_sizes()
+        
         self.analysis_cache = None
         self.model_saver = ModelSaver()
         
@@ -118,34 +129,113 @@ class UnifiedPruner(LoggerMixin):
             
             self.log_info(f"System memory: {total_gb:.1f}GB total, {available_gb:.1f}GB available")
             
-            # Auto-optimize for high-memory systems
-            if total_gb >= 200:  # 200GB+ systems
+            # Auto-optimize for ultra-high-memory systems
+            if total_gb >= 1000:  # 1000GB+ systems (like yours!)
+                self.log_info("ULTRA-HIGH-MEMORY system detected - enabling maximum performance optimization")
+                self.cpu_optimization_level = 5  # Ultra-high-performance level
+                self.cpu_chunk_size = 100000000  # 100M parameters per chunk
+                self.cpu_sample_size = 10000000  # 10M sample size
+                self.cpu_memory_management = True
+                self.cpu_parallel_processing = True
+                # Minimal memory checks for ultra-high-memory systems
+                self.memory_check_interval = 1000  # Check memory every 1000 operations
+                # Disable aggressive memory management for high-spec systems
+                self.ultra_aggressive_memory = False
+                self.extreme_memory_mode = False
+                self.mega_ultra_conservative = False
+                # Set high-performance GPU memory fraction
+                self.gpu_memory_fraction = 0.95  # Use 95% of GPU memory
+                # Large chunk sizes for high-spec systems
+                self.micro_chunk_size = 50000000  # 50M parameters per chunk
+                self.pinhole_chunk_size = 10000000  # 10M parameters per chunk
+                self.nano_chunk_size = 5000000  # 5M parameters per chunk
+                self.pico_chunk_size = 1000000  # 1M parameters per chunk
+                # Higher memory thresholds for high-spec systems
+                self.memory_threshold = 0.95  # Trigger cleanup at 95% usage
+                self.pinhole_memory_threshold = 0.90  # Trigger cleanup at 90% usage
+                self.nano_memory_threshold = 0.85  # Trigger cleanup at 85% usage
+                self.pico_memory_threshold = 0.80  # Trigger cleanup at 80% usage
+                # Higher memory fractions for high-spec systems
+                self.pinhole_memory_fraction = 0.95  # Use 95% of GPU memory
+                self.nano_memory_fraction = 0.90  # Use 90% of GPU memory
+                self.pico_memory_fraction = 0.85  # Use 85% of GPU memory
+            elif total_gb >= 500:  # 500GB+ systems
+                self.log_info("ULTRA-HIGH-MEMORY system detected - enabling maximum performance optimization")
+                self.cpu_optimization_level = 5  # Ultra-high-performance level
+                self.cpu_chunk_size = 50000000  # 50M parameters per chunk
+                self.cpu_sample_size = 5000000  # 5M sample size
+                self.cpu_memory_management = True
+                self.cpu_parallel_processing = True
+                self.memory_check_interval = 500  # Check memory every 500 operations
+                self.ultra_aggressive_memory = False
+                self.gpu_memory_fraction = 0.90  # Use 90% of GPU memory
+                self.micro_chunk_size = 25000000  # 25M parameters per chunk
+                self.memory_threshold = 0.90  # Trigger cleanup at 90% usage
+            elif total_gb >= 200:  # 200GB+ systems
                 self.log_info("High-memory system detected - enabling aggressive CPU optimization")
-                self.cpu_optimization_level = 4  # New high-performance level
+                self.cpu_optimization_level = 4  # High-performance level
                 self.cpu_chunk_size = 10000000  # 10M parameters per chunk
                 self.cpu_sample_size = 1000000  # 1M sample size
                 self.cpu_memory_management = True
                 self.cpu_parallel_processing = True
                 # Reduce memory check frequency for high-memory systems
                 self.memory_check_interval = 200  # Check memory every 200 operations instead of 50
+                self.gpu_memory_fraction = 0.85  # Use 85% of GPU memory
             elif total_gb >= 100:  # 100GB+ systems
                 self.log_info("Large-memory system detected - enabling performance CPU optimization")
                 self.cpu_optimization_level = 3  # Performance level
                 self.cpu_chunk_size = 5000000  # 5M parameters per chunk
                 self.cpu_sample_size = 500000  # 500K sample size
+                self.gpu_memory_fraction = 0.80  # Use 80% of GPU memory
             elif total_gb >= 64:  # 64GB+ systems
                 self.log_info("Medium-memory system detected - using balanced CPU optimization")
                 # Keep default settings (Level 2)
+                self.gpu_memory_fraction = 0.75  # Use 75% of GPU memory
             else:
                 self.log_info("Standard-memory system detected - using conservative CPU optimization")
                 self.cpu_optimization_level = 1  # Memory level
                 self.cpu_chunk_size = 500000  # 500K parameters per chunk
                 self.cpu_sample_size = 50000  # 50K sample size
+                self.gpu_memory_fraction = 0.70  # Use 70% of GPU memory
                 
         except ImportError:
             self.log_warning("psutil not available - using default CPU optimization settings")
         except Exception as e:
             self.log_warning(f"Could not detect system memory: {e} - using default settings")
+    
+    def _calculate_optimal_batch_sizes(self):
+        """Calculate optimal batch sizes based on available system resources."""
+        try:
+            import psutil
+            memory = psutil.virtual_memory()
+            total_gb = memory.total / (1024**3)
+            
+            # Calculate optimal batch sizes based on system specs
+            if total_gb >= 1000:  # 1000GB+ systems
+                self.max_batch_size = 128  # Very large batch size
+                self.optimal_batch_size = 64  # Large optimal batch size
+                if torch.cuda.is_available():
+                    gpu_memory_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+                    if gpu_memory_gb >= 20:  # RTX 4090 class
+                        self.max_batch_size = 256  # Massive batch size for high-end GPUs
+                        self.optimal_batch_size = 128
+            elif total_gb >= 500:  # 500GB+ systems
+                self.max_batch_size = 64
+                self.optimal_batch_size = 32
+            elif total_gb >= 200:  # 200GB+ systems
+                self.max_batch_size = 32
+                self.optimal_batch_size = 16
+            elif total_gb >= 100:  # 100GB+ systems
+                self.max_batch_size = 16
+                self.optimal_batch_size = 8
+            else:  # Standard systems
+                self.max_batch_size = 8
+                self.optimal_batch_size = 4
+                
+            self.log_info(f"Dynamic batch sizing: max={self.max_batch_size}, optimal={self.optimal_batch_size}")
+            
+        except Exception as e:
+            self.log_warning(f"Could not calculate optimal batch sizes: {e} - using defaults")
     
     def analyze_model(self, force_reanalysis: bool = False, use_dummy_model: bool = False) -> ModelAnalysis:
         """Analyze the model structure and importance metrics."""
@@ -1480,23 +1570,39 @@ class UnifiedPruner(LoggerMixin):
         if not torch.cuda.is_available():
             return
             
-        # 1. Clear all caches
-        torch.cuda.empty_cache()
-        torch.cuda.ipc_collect()
-        
-        # 2. Force garbage collection
-        import gc
-        gc.collect()
-        
-        # 3. Reset peak memory stats
-        torch.cuda.reset_peak_memory_stats()
-        
-        # 4. Set memory fraction to prevent fragmentation
-        if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
-            try:
-                torch.cuda.set_per_process_memory_fraction(0.95)  # Use 95% of GPU memory
-            except:
-                pass
+        # For high-spec systems, use less aggressive cleanup
+        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.90:
+            # High-spec system - minimal cleanup to preserve performance
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+            import gc
+            gc.collect()
+            
+            # Set high-performance memory fraction
+            if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+                try:
+                    torch.cuda.set_per_process_memory_fraction(self.gpu_memory_fraction)
+                except:
+                    pass
+        else:
+            # Standard system - aggressive cleanup
+            # 1. Clear all caches
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+            
+            # 2. Force garbage collection
+            import gc
+            gc.collect()
+            
+            # 3. Reset peak memory stats
+            torch.cuda.reset_peak_memory_stats()
+            
+            # 4. Set memory fraction to prevent fragmentation
+            if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+                try:
+                    torch.cuda.set_per_process_memory_fraction(0.95)  # Use 95% of GPU memory
+                except:
+                    pass
         
         # 5. Log memory status (only in verbose mode)
         if hasattr(self, '_verbose') and self._verbose:
@@ -1569,28 +1675,24 @@ class UnifiedPruner(LoggerMixin):
         """Increment operation count and check memory if needed."""
         self.operation_count += 1
         
-        # Use appropriate check interval based on mode
-        if self.pico_chunking:
-            check_interval = self.pico_check_interval
-        elif self.nano_chunking:
-            check_interval = self.nano_check_interval
-        elif self.mega_ultra_conservative:
-            check_interval = self.pinhole_check_interval
+        # For high-spec systems, reduce memory management frequency
+        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.90:
+            # High-spec system - only check memory every 1000 operations
+            if self.operation_count % 1000 == 0:
+                self._check_memory_pressure()
         else:
-            check_interval = self.memory_check_interval
-        
-        if self.operation_count % check_interval == 0:
-            self._check_memory_pressure()
+            # Standard system - use original logic
             if self.pico_chunking:
-                self._pico_memory_management()
+                check_interval = self.pico_check_interval
             elif self.nano_chunking:
-                self._nano_memory_management()
+                check_interval = self.nano_check_interval
             elif self.mega_ultra_conservative:
-                self._mega_ultra_conservative_memory_management()
-            elif self.extreme_memory_mode:
-                self._extreme_memory_management()
-            elif self.ultra_aggressive_memory:
-                self._ultra_aggressive_memory_management()
+                check_interval = self.pinhole_check_interval
+            else:
+                check_interval = self.memory_check_interval
+            
+            if self.operation_count % check_interval == 0:
+                self._check_memory_pressure()
     
     def _pico_memory_management(self):
         """Pico memory management for ultimate OOM prevention with maximum cleanup."""
