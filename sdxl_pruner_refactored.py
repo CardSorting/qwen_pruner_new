@@ -357,7 +357,8 @@ def main():
     parser.add_argument("--analyze_only", action="store_true", help="Only analyze the model, don't prune")
     parser.add_argument("--list_presets", action="store_true", help="List available presets")
     parser.add_argument("--force_cpu", action="store_true", help="Force CPU usage")
-    parser.add_argument("--config", default="optimized", choices=["optimized", "balanced", "conservative"], 
+    parser.add_argument("--config", default="optimized", 
+                       choices=["ultra_aggressive", "optimized", "balanced", "conservative"], 
                        help="Optimization configuration")
     
     args = parser.parse_args()

@@ -49,9 +49,23 @@ class TensorProcessingConfig:
     enable_adaptive_chunking: bool = True
     enable_memory_pooling: bool = True
     enable_cuda_optimizations: bool = True
-    max_chunk_size: int = 2000000  # 2M parameters
-    min_chunk_size: int = 100000   # 100K parameters
-    memory_pool_size: int = 10     # Number of pre-allocated chunks
+    
+    # Aggressive chunking settings
+    enable_aggressive_chunking: bool = True
+    enable_dynamic_chunk_sizing: bool = True
+    enable_parallel_chunk_processing: bool = True
+    enable_chunk_prefetching: bool = True
+    
+    # Chunk size limits (more aggressive)
+    max_chunk_size: int = 5000000  # 5M parameters (increased from 2M)
+    min_chunk_size: int = 50000    # 50K parameters (reduced from 100K)
+    ultra_small_chunk_size: int = 10000  # 10K for very small tensors
+    memory_pool_size: int = 20     # More pre-allocated chunks
+    
+    # Aggressive scaling factors
+    memory_pressure_chunk_reduction: float = 0.3  # Reduce chunks by 70% under pressure
+    high_memory_chunk_boost: float = 2.0  # Double chunk size with high memory
+    parallel_chunk_workers: int = 4  # Workers for parallel chunk processing
 
 
 @dataclass
@@ -136,6 +150,37 @@ def create_balanced_config() -> OptimizationConfig:
     )
 
 
+def create_ultra_aggressive_config() -> OptimizationConfig:
+    """Create ultra-aggressive configuration for maximum speed."""
+    return OptimizationConfig(
+        # Ultra-aggressive memory limits
+        memory_budget_gb=32.0,  # Very high memory budget
+        cleanup_interval=1000,  # Very infrequent cleanup
+        adaptive_batch_size=True,
+        
+        # Maximum optimizations
+        enable_parallel_processing=True,
+        max_workers=16,  # More workers
+        chunk_size_mb=2000,  # Larger chunks
+        
+        # All aggressive features
+        enable_vectorized_operations=True,
+        enable_adaptive_chunking=True,
+        enable_memory_pooling=True,
+        
+        # Maximum performance tuning
+        enable_fast_math=True,
+        enable_cuda_optimizations=True,
+        enable_tensor_cores=True,
+        reduce_logging_overhead=True,
+        
+        # Ultra-aggressive limits
+        max_operation_time=1200,  # 20 minutes
+        memory_warning_threshold=0.98,  # 98%
+        enable_aggressive_optimization=True
+    )
+
+
 def create_conservative_config() -> OptimizationConfig:
     """Create conservative configuration for maximum stability."""
     return OptimizationConfig(
@@ -170,6 +215,7 @@ def create_conservative_config() -> OptimizationConfig:
 def get_config_by_name(config_name: str) -> OptimizationConfig:
     """Get configuration by name."""
     configs = {
+        'ultra_aggressive': create_ultra_aggressive_config,
         'optimized': create_optimized_config,
         'balanced': create_balanced_config,
         'conservative': create_conservative_config
@@ -190,9 +236,20 @@ def create_component_configs(main_config: OptimizationConfig) -> Dict[str, Any]:
             enable_adaptive_chunking=main_config.enable_adaptive_chunking,
             enable_memory_pooling=main_config.enable_memory_pooling,
             enable_cuda_optimizations=main_config.enable_cuda_optimizations,
-            max_chunk_size=2000000,
-            min_chunk_size=100000,
-            memory_pool_size=10
+            # Aggressive chunking settings
+            enable_aggressive_chunking=True,
+            enable_dynamic_chunk_sizing=True,
+            enable_parallel_chunk_processing=True,
+            enable_chunk_prefetching=True,
+            # Aggressive chunk sizes
+            max_chunk_size=5000000,  # 5M parameters
+            min_chunk_size=50000,    # 50K parameters
+            ultra_small_chunk_size=10000,  # 10K for tiny tensors
+            memory_pool_size=20,     # More pre-allocated chunks
+            # Aggressive scaling factors
+            memory_pressure_chunk_reduction=0.3,
+            high_memory_chunk_boost=2.0,
+            parallel_chunk_workers=4
         ),
         'memory': MemoryConfig(
             memory_budget_gb=main_config.memory_budget_gb,
