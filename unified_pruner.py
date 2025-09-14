@@ -655,12 +655,9 @@ class UnifiedPruner(LoggerMixin):
         # Find text encoder (Qwen2_5_VL uses language_model)
         text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
         if text_encoder is None:
-            self.log_warning("Text encoder not found, skipping layer removal")
-            # Debug: show what components are available
-            self.log_debug("Available model components:")
-            for name, module in model.named_modules():
-                if len(name.split('.')) <= 2:  # Only show top-level modules
-                    self.log_debug(f"  {name}: {type(module).__name__}")
+            self.log_warning("Text encoder not found, trying direct parameter pruning")
+            # For single safetensors models, apply direct parameter pruning instead
+            self._apply_direct_parameter_pruning(model, 'text_encoder', layers_to_remove)
             return
         
         # Validate layer indices
@@ -668,7 +665,8 @@ class UnifiedPruner(LoggerMixin):
         valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
         
         if not valid_layers:
-            self.log_warning("No valid layers to remove")
+            self.log_warning("No valid layers to remove, trying direct parameter pruning")
+            self._apply_direct_parameter_pruning(model, 'text_encoder', layers_to_remove)
             return
         
         # For architecture preservation, we'll mask the layers instead of removing them
@@ -687,12 +685,9 @@ class UnifiedPruner(LoggerMixin):
         # Find transformer (Qwen2_5_VL uses visual)
         transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
         if transformer is None:
-            self.log_warning("Transformer not found, skipping layer removal")
-            # Debug: show what components are available
-            self.log_debug("Available model components:")
-            for name, module in model.named_modules():
-                if len(name.split('.')) <= 2:  # Only show top-level modules
-                    self.log_debug(f"  {name}: {type(module).__name__}")
+            self.log_warning("Transformer not found, trying direct parameter pruning")
+            # For single safetensors models, apply direct parameter pruning instead
+            self._apply_direct_parameter_pruning(model, 'transformer', layers_to_remove)
             return
         
         # Validate layer indices
@@ -700,7 +695,8 @@ class UnifiedPruner(LoggerMixin):
         valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
         
         if not valid_layers:
-            self.log_warning("No valid layers to remove")
+            self.log_warning("No valid layers to remove, trying direct parameter pruning")
+            self._apply_direct_parameter_pruning(model, 'transformer', layers_to_remove)
             return
         
         # For architecture preservation, we'll mask the layers instead of removing them
@@ -719,8 +715,13 @@ class UnifiedPruner(LoggerMixin):
         attention_modules = self._find_attention_modules(model)
         
         if not attention_modules:
-            self.log_warning("No attention modules found, trying fallback pruning")
-            self._fallback_parameter_pruning(model, heads_to_remove)
+            self.log_warning("No attention modules found, trying direct parameter pruning")
+            # Convert attention head removal to layer-based removal for direct pruning
+            layer_indices = list(heads_to_remove.keys())
+            if layer_indices:
+                self._apply_direct_parameter_pruning(model, 'attention', layer_indices)
+            else:
+                self._fallback_parameter_pruning(model, heads_to_remove)
             return
         
         for layer_idx, head_indices in heads_to_remove.items():
@@ -2405,6 +2406,59 @@ class UnifiedPruner(LoggerMixin):
                         param.data = param.data * mask.view(param.shape)
         
         self.log_info(f"Applied fallback pruning with {target_reduction*100:.1f}% parameter reduction")
+    
+    def _apply_direct_parameter_pruning(self, model: torch.nn.Module, component_type: str, layers_to_remove: List[int]):
+        """Apply direct parameter pruning when component structure is not found."""
+        self.log_info(f"Applying direct parameter pruning for {component_type} layers: {layers_to_remove}")
+        
+        # Find parameters that might belong to the specified component type
+        target_params = []
+        for name, param in model.named_parameters():
+            # Look for parameter names that match the component type
+            if any(comp_type in name.lower() for comp_type in [component_type, 'layer', 'block']):
+                target_params.append((name, param))
+        
+        if not target_params:
+            self.log_warning(f"No parameters found matching {component_type} pattern")
+            # Fallback to general parameter pruning
+            self._fallback_parameter_pruning(model, {})
+            return
+        
+        # Calculate total parameters for this component
+        total_params = sum(p.numel() for _, p in target_params)
+        if total_params == 0:
+            self.log_warning(f"No parameters to prune for {component_type}")
+            return
+        
+        # Apply magnitude-based pruning to target parameters
+        param_magnitudes = []
+        for _, param in target_params:
+            if param.dim() > 1:  # Only prune multi-dimensional parameters
+                magnitudes = param.abs().flatten()
+                param_magnitudes.extend(magnitudes.tolist())
+        
+        if not param_magnitudes:
+            self.log_warning(f"No suitable parameters found for {component_type} pruning")
+            return
+        
+        # Calculate threshold for aggressive pruning
+        param_magnitudes.sort()
+        target_reduction = 0.15  # 15% reduction for direct pruning
+        threshold_idx = int(len(param_magnitudes) * target_reduction)
+        threshold = param_magnitudes[threshold_idx] if threshold_idx < len(param_magnitudes) else param_magnitudes[-1]
+        
+        # Apply pruning
+        pruned_count = 0
+        for name, param in target_params:
+            if param.dim() > 1:
+                mask = param.abs() > threshold
+                layer_pruned = (~mask).sum().item()
+                pruned_count += layer_pruned
+                param.data *= mask.float()
+                self.log_debug(f"Pruned {layer_pruned} parameters from {name}")
+        
+        reduction_percentage = (pruned_count / total_params) * 100
+        self.log_info(f"Applied direct parameter pruning to {component_type}: {pruned_count}/{total_params} parameters ({reduction_percentage:.1f}% reduction)")
     
     def _compute_pruning_metrics(self, original_model: torch.nn.Module, 
                                 pruned_model: torch.nn.Module, 

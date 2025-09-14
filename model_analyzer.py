@@ -75,6 +75,11 @@ class ModelAnalyzer(LoggerMixin):
         
         if text_encoder is None:
             self.log_warning("Text encoder not found in model")
+            # Debug: show what components are available
+            self.log_debug("Available model components:")
+            for name, module in model.named_modules():
+                if len(name.split('.')) <= 3:  # Show top-level and second-level modules
+                    self.log_debug(f"  {name}: {type(module).__name__}")
             # Try to get basic info from the overall model
             return self._get_basic_model_info(model, 'text_encoder')
         
@@ -111,6 +116,11 @@ class ModelAnalyzer(LoggerMixin):
         
         if transformer is None:
             self.log_warning("Transformer not found in model")
+            # Debug: show what components are available
+            self.log_debug("Available model components:")
+            for name, module in model.named_modules():
+                if len(name.split('.')) <= 3:  # Show top-level and second-level modules
+                    self.log_debug(f"  {name}: {type(module).__name__}")
             return self._get_basic_model_info(model, 'transformer')
         
         # Analyze structure
