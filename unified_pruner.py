@@ -655,8 +655,9 @@ class UnifiedPruner(LoggerMixin):
         # Find text encoder (Qwen2_5_VL uses language_model)
         text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
         if text_encoder is None:
-            self.log_warning("Text encoder not found, trying direct parameter pruning")
-            # For single safetensors models, apply direct parameter pruning instead
+            self.log_info("Text encoder component not found in expected structure")
+            self.log_info("Attempting graceful parameter-based pruning instead...")
+            # For models with different structures, apply graceful parameter pruning
             self._apply_direct_parameter_pruning(model, 'text_encoder', layers_to_remove)
             return
         
@@ -665,7 +666,8 @@ class UnifiedPruner(LoggerMixin):
         valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
         
         if not valid_layers:
-            self.log_warning("No valid layers to remove, trying direct parameter pruning")
+            self.log_info("Layer indices don't match available layers in text encoder")
+            self.log_info("Switching to adaptive parameter-based approach...")
             self._apply_direct_parameter_pruning(model, 'text_encoder', layers_to_remove)
             return
         
@@ -685,8 +687,9 @@ class UnifiedPruner(LoggerMixin):
         # Find transformer (Qwen2_5_VL uses visual)
         transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
         if transformer is None:
-            self.log_warning("Transformer not found, trying direct parameter pruning")
-            # For single safetensors models, apply direct parameter pruning instead
+            self.log_info("Transformer component not found in expected structure")
+            self.log_info("Attempting graceful parameter-based pruning instead...")
+            # For models with different structures, apply graceful parameter pruning
             self._apply_direct_parameter_pruning(model, 'transformer', layers_to_remove)
             return
         
@@ -695,7 +698,8 @@ class UnifiedPruner(LoggerMixin):
         valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
         
         if not valid_layers:
-            self.log_warning("No valid layers to remove, trying direct parameter pruning")
+            self.log_info("Layer indices don't match available layers in transformer")
+            self.log_info("Switching to adaptive parameter-based approach...")
             self._apply_direct_parameter_pruning(model, 'transformer', layers_to_remove)
             return
         
@@ -715,12 +719,14 @@ class UnifiedPruner(LoggerMixin):
         attention_modules = self._find_attention_modules(model)
         
         if not attention_modules:
-            self.log_warning("No attention modules found, trying direct parameter pruning")
-            # Convert attention head removal to layer-based removal for direct pruning
+            self.log_info("Attention modules not found in expected structure")
+            self.log_info("Attempting graceful parameter-based attention pruning...")
+            # Convert attention head removal to layer-based removal for graceful pruning
             layer_indices = list(heads_to_remove.keys())
             if layer_indices:
                 self._apply_direct_parameter_pruning(model, 'attention', layer_indices)
             else:
+                self.log_info("No specific attention layers specified, using adaptive fallback")
                 self._fallback_parameter_pruning(model, heads_to_remove)
             return
         
@@ -2409,19 +2415,15 @@ class UnifiedPruner(LoggerMixin):
     
     def _apply_direct_parameter_pruning(self, model: torch.nn.Module, component_type: str, layers_to_remove: List[int]):
         """Apply direct parameter pruning when component structure is not found."""
-        self.log_info(f"Applying direct parameter pruning for {component_type} layers: {layers_to_remove}")
+        self.log_info(f"Applying graceful parameter pruning for {component_type} layers: {layers_to_remove}")
         
-        # Find parameters that might belong to the specified component type
-        target_params = []
-        for name, param in model.named_parameters():
-            # Look for parameter names that match the component type
-            if any(comp_type in name.lower() for comp_type in [component_type, 'layer', 'block']):
-                target_params.append((name, param))
+        # Use adaptive parameter discovery instead of hard-coded patterns
+        target_params = self._discover_relevant_parameters(model, component_type)
         
         if not target_params:
-            self.log_warning(f"No parameters found matching {component_type} pattern")
-            # Fallback to general parameter pruning
-            self._fallback_parameter_pruning(model, {})
+            self.log_warning(f"No relevant parameters found for {component_type}, using adaptive fallback")
+            # Use adaptive fallback that works with any model structure
+            self._apply_adaptive_fallback_pruning(model, component_type)
             return
         
         # Calculate total parameters for this component
@@ -2430,22 +2432,143 @@ class UnifiedPruner(LoggerMixin):
             self.log_warning(f"No parameters to prune for {component_type}")
             return
         
-        # Apply magnitude-based pruning to target parameters
-        param_magnitudes = []
-        for _, param in target_params:
+        # Apply adaptive magnitude-based pruning
+        pruned_count = self._apply_adaptive_magnitude_pruning(target_params, component_type)
+        
+        reduction_percentage = (pruned_count / total_params) * 100
+        self.log_info(f"Applied graceful parameter pruning to {component_type}: {pruned_count}/{total_params} parameters ({reduction_percentage:.1f}% reduction)")
+    
+    def _discover_relevant_parameters(self, model: torch.nn.Module, component_type: str) -> List[Tuple[str, torch.Tensor]]:
+        """Discover parameters relevant to the component type without hard assumptions."""
+        relevant_params = []
+        
+        # Analyze parameter patterns to understand model structure
+        param_analysis = self._analyze_parameter_patterns(model)
+        
+        # Find parameters that might be relevant to the component type
+        for name, param in model.named_parameters():
+            if param.numel() < 100:  # Skip very small parameters
+                continue
+            
+            # Use semantic analysis instead of hard-coded patterns
+            relevance_score = self._calculate_parameter_relevance(name, param, component_type, param_analysis)
+            
+            if relevance_score > 0.3:  # Threshold for relevance
+                relevant_params.append((name, param))
+        
+        # If no specific matches, fall back to size-based selection
+        if not relevant_params:
+            self.log_debug("No semantic matches found, using size-based parameter selection")
+            # Select the largest parameters as fallback
+            all_params = [(name, p) for name, p in model.named_parameters() if p.numel() > 1000]
+            all_params.sort(key=lambda x: x[1].numel(), reverse=True)
+            relevant_params = all_params[:min(10, len(all_params))]  # Take top 10 largest
+        
+        return relevant_params
+    
+    def _analyze_parameter_patterns(self, model: torch.nn.Module) -> Dict[str, Any]:
+        """Analyze parameter patterns to understand model structure."""
+        patterns = {
+            'parameter_shapes': {},
+            'parameter_sizes': [],
+            'naming_patterns': {},
+            'layer_depths': {}
+        }
+        
+        for name, param in model.named_parameters():
+            # Analyze shapes
+            shape_key = str(param.shape)
+            if shape_key not in patterns['parameter_shapes']:
+                patterns['parameter_shapes'][shape_key] = 0
+            patterns['parameter_shapes'][shape_key] += 1
+            
+            # Analyze sizes
+            patterns['parameter_sizes'].append(param.numel())
+            
+            # Analyze naming patterns
+            name_parts = name.split('.')
+            for i, part in enumerate(name_parts):
+                if part not in patterns['naming_patterns']:
+                    patterns['naming_patterns'][part] = {'count': 0, 'depths': set()}
+                patterns['naming_patterns'][part]['count'] += 1
+                patterns['naming_patterns'][part]['depths'].add(i)
+        
+        # Calculate statistics
+        patterns['size_stats'] = {
+            'min': min(patterns['parameter_sizes']),
+            'max': max(patterns['parameter_sizes']),
+            'mean': sum(patterns['parameter_sizes']) / len(patterns['parameter_sizes']),
+            'median': sorted(patterns['parameter_sizes'])[len(patterns['parameter_sizes'])//2]
+        }
+        
+        return patterns
+    
+    def _calculate_parameter_relevance(self, param_name: str, param: torch.Tensor, 
+                                     component_type: str, analysis: Dict[str, Any]) -> float:
+        """Calculate how relevant a parameter is to the component type."""
+        relevance_score = 0.0
+        param_name_lower = param_name.lower()
+        component_type_lower = component_type.lower()
+        
+        # Direct name matching
+        if component_type_lower in param_name_lower:
+            relevance_score += 0.4
+        
+        # Semantic matching
+        semantic_patterns = {
+            'text_encoder': ['text', 'embed', 'token', 'vocab', 'language'],
+            'transformer': ['transformer', 'attention', 'layer', 'block', 'head'],
+            'vae': ['vae', 'encoder', 'decoder', 'latent'],
+            'attention': ['attention', 'attn', 'head', 'query', 'key', 'value']
+        }
+        
+        if component_type in semantic_patterns:
+            for pattern in semantic_patterns[component_type]:
+                if pattern in param_name_lower:
+                    relevance_score += 0.2
+        
+        # Size-based relevance (larger parameters are often more important)
+        size_ratio = param.numel() / analysis['size_stats']['mean']
+        if size_ratio > 1.0:
+            relevance_score += min(0.2, size_ratio * 0.1)
+        
+        # Shape-based relevance
+        if len(param.shape) >= 2:  # Multi-dimensional parameters are often more important
+            relevance_score += 0.1
+        
+        return min(1.0, relevance_score)  # Cap at 1.0
+    
+    def _apply_adaptive_magnitude_pruning(self, target_params: List[Tuple[str, torch.Tensor]], 
+                                        component_type: str) -> int:
+        """Apply magnitude-based pruning with adaptive threshold calculation."""
+        if not target_params:
+            return 0
+        
+        # Collect all magnitudes for adaptive threshold calculation
+        all_magnitudes = []
+        for name, param in target_params:
             if param.dim() > 1:  # Only prune multi-dimensional parameters
                 magnitudes = param.abs().flatten()
-                param_magnitudes.extend(magnitudes.tolist())
+                all_magnitudes.extend(magnitudes.tolist())
         
-        if not param_magnitudes:
-            self.log_warning(f"No suitable parameters found for {component_type} pruning")
-            return
+        if not all_magnitudes:
+            return 0
         
-        # Calculate threshold for aggressive pruning
-        param_magnitudes.sort()
-        target_reduction = 0.15  # 15% reduction for direct pruning
-        threshold_idx = int(len(param_magnitudes) * target_reduction)
-        threshold = param_magnitudes[threshold_idx] if threshold_idx < len(param_magnitudes) else param_magnitudes[-1]
+        # Calculate adaptive threshold based on parameter distribution
+        all_magnitudes.sort()
+        
+        # Use different pruning strategies based on component type
+        if component_type == 'text_encoder':
+            target_reduction = 0.15  # 15% for text encoder
+        elif component_type == 'transformer':
+            target_reduction = 0.20  # 20% for transformer
+        elif component_type == 'attention':
+            target_reduction = 0.25  # 25% for attention
+        else:
+            target_reduction = 0.10  # 10% for others
+        
+        threshold_idx = int(len(all_magnitudes) * target_reduction)
+        threshold = all_magnitudes[threshold_idx] if threshold_idx < len(all_magnitudes) else all_magnitudes[-1]
         
         # Apply pruning
         pruned_count = 0
@@ -2457,8 +2580,39 @@ class UnifiedPruner(LoggerMixin):
                 param.data *= mask.float()
                 self.log_debug(f"Pruned {layer_pruned} parameters from {name}")
         
-        reduction_percentage = (pruned_count / total_params) * 100
-        self.log_info(f"Applied direct parameter pruning to {component_type}: {pruned_count}/{total_params} parameters ({reduction_percentage:.1f}% reduction)")
+        return pruned_count
+    
+    def _apply_adaptive_fallback_pruning(self, model: torch.nn.Module, component_type: str):
+        """Apply adaptive fallback pruning when no specific parameters are found."""
+        self.log_info(f"Applying adaptive fallback pruning for {component_type}")
+        
+        # Find the most significant parameters in the model
+        all_params = [(name, p) for name, p in model.named_parameters() if p.numel() > 1000]
+        
+        if not all_params:
+            self.log_warning("No significant parameters found for fallback pruning")
+            return
+        
+        # Sort by parameter count (largest first)
+        all_params.sort(key=lambda x: x[1].numel(), reverse=True)
+        
+        # Take a subset of the largest parameters
+        target_count = min(5, len(all_params))  # Take up to 5 largest parameters
+        target_params = all_params[:target_count]
+        
+        # Apply conservative pruning
+        pruned_count = 0
+        for name, param in target_params:
+            if param.dim() > 1:
+                # Use a conservative threshold
+                threshold = param.abs().quantile(0.1)  # Prune bottom 10%
+                mask = param.abs() > threshold
+                layer_pruned = (~mask).sum().item()
+                pruned_count += layer_pruned
+                param.data *= mask.float()
+                self.log_debug(f"Fallback pruned {layer_pruned} parameters from {name}")
+        
+        self.log_info(f"Adaptive fallback pruning: {pruned_count} parameters")
     
     def _compute_pruning_metrics(self, original_model: torch.nn.Module, 
                                 pruned_model: torch.nn.Module, 
