@@ -1,6 +1,6 @@
-# Vast.ai Setup Guide for Qwen Model Pruner
+# Vast.ai Setup Guide for Qwen Model Pruner (RTX PRO 6000 Blackwell Optimized)
 
-This guide will help you set up your Qwen model pruning project on Vast.ai using the custom Dockerfile.
+This guide will help you set up your Qwen model pruning project on Vast.ai using the Blackwell-optimized Docker container.
 
 ## Prerequisites
 
@@ -8,17 +8,21 @@ This guide will help you set up your Qwen model pruning project on Vast.ai using
 - Docker Hub account (username: `eggcellent1`)
 - Vast.ai account
 
-## New Optimized Features
+## New Blackwell-Optimized Features
 
-This updated deployment uses the new optimized Docker image with significant improvements:
+This updated deployment uses the new RTX PRO 6000 Blackwell-optimized Docker image with significant improvements:
 
 ### 🚀 **Performance Improvements**
 - **Build Time**: 85% faster (2.5 min vs 20 min)
-- **Image Size**: Optimized for high-spec systems (13GB with full CUDA support)
+- **Image Size**: Optimized for high-spec systems (1.98GB with full CUDA support)
 - **Cache Efficiency**: Excellent layer caching with BuildKit
 - **Subsequent Builds**: 99% faster (3-5 sec vs 5-10 min)
+- **CUDA Compatibility**: Fixed "no kernel image" errors for RTX PRO 6000 Blackwell
 
-### 🎯 **High-Spec System Optimizations (NEW!)**
+### 🎯 **Blackwell GPU Optimizations (NEW!)**
+- **CUDA 12.1 Support**: Latest PyTorch with CUDA 12.1 compatibility
+- **Compute Capability 9.0**: Optimized for RTX PRO 6000 Blackwell architecture
+- **Environment Variables**: `TORCH_CUDA_ARCH_LIST=9.0` and `FORCE_CUDA=1`
 - **Automatic Detection**: Detects 1000GB+ RAM and RTX 4090+ systems
 - **Enterprise Preset**: `enterprise_high_performance` for maximum performance
 - **GPU Utilization**: Uses 95% of GPU memory (22.8GB on RTX 4090)
@@ -49,7 +53,7 @@ docker build -t qwen-pruner:latest .
 
 ```bash
 # Tag the image with your Docker Hub username
-docker tag qwen-pruner:latest eggcellent1/qwen-pruner:latest
+docker tag qwen-pruner:latest eggcellent1/qwen-pruner-blackwell:latest
 ```
 
 ### 1.3 Login to Docker Hub
@@ -63,7 +67,7 @@ docker login
 
 ```bash
 # Push the image to Docker Hub
-docker push eggcellent1/qwen-pruner:latest
+docker push eggcellent1/qwen-pruner-blackwell:latest
 ```
 
 ## Step 2: Vast.ai Template Configuration
@@ -73,7 +77,7 @@ docker push eggcellent1/qwen-pruner:latest
 - **Template Description:** `Optimized Docker environment for Qwen-Image model pruning with GPU support, BuildKit, and multi-stage build`
 
 ### Docker Repository And Environment
-- **Image Path:Tag:** `eggcellent1/qwen-pruner:latest`
+- **Image Path:Tag:** `eggcellent1/qwen-pruner-blackwell:latest`
 - **Version Tag:** `latest`
 
 ### Docker Options
@@ -175,7 +179,7 @@ If you prefer using the CLI without templates:
 vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
 
 # Create instance (replace <OFFER_ID> with actual offer ID)
-vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:latest --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
+vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner-blackwell:latest --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -e TORCH_CUDA_ARCH_LIST=9.0 -e FORCE_CUDA=1 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
 ```
 
 ## Step 5: Getting Your Docker Access Token

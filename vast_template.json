@@ -1,13 +1,15 @@
 {
   "name": "Qwen Model Pruner",
-  "description": "Optimized Docker environment for Qwen-Image model pruning with GPU support, BuildKit, and multi-stage build",
-  "image": "eggcellent1/qwen-pruner:latest",
-  "docker_options": "-e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22 -h qwen-pruner -v /cache:/cache",
+  "description": "Optimized Docker environment for Qwen-Image model pruning with RTX PRO 6000 Blackwell GPU support, CUDA 12.1, and PyTorch optimization",
+  "image": "eggcellent1/qwen-pruner-blackwell:latest",
+  "docker_options": "-e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -e TORCH_CUDA_ARCH_LIST=9.0 -e FORCE_CUDA=1 -p 8080:8080 -p 22:22 -h qwen-pruner-blackwell -v /cache:/cache",
   "env": {
     "HF_HOME": "/cache/huggingface",
     "TORCH_HOME": "/cache/torch",
     "PYTHONUNBUFFERED": "1",
-    "CUDA_VISIBLE_DEVICES": "0"
+    "CUDA_VISIBLE_DEVICES": "0",
+    "TORCH_CUDA_ARCH_LIST": "9.0",
+    "FORCE_CUDA": "1"
   },
   "runtype": "jupyter",
   "onstart": "#!/bin/bash\npip install jupyter notebook ipywidgets\nmkdir -p /cache/huggingface /cache/torch /cache/transformers\nnohup jupyter notebook --ip=0.0.0.0 --port=8080 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' --NotebookApp.allow_origin='*' &\ntail -f /dev/null",
