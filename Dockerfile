@@ -57,10 +57,23 @@ RUN rm /opt/venv/bin/python /opt/venv/bin/python3 /opt/venv/bin/python3.10 && \
 # Create cache directories and application directories
 RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output /app/models
 
+# Create Jupyter configuration directory and configure Jupyter for remote access
+RUN mkdir -p /root/.jupyter && \
+    echo "c.NotebookApp.ip = '0.0.0.0'" > /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.port = 8888" >> /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.open_browser = False" >> /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.allow_root = True" >> /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.token = ''" >> /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.password = ''" >> /root/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.disable_check_xsrf = True" >> /root/.jupyter/jupyter_notebook_config.py
+
 WORKDIR /app
 
 # Copy application code (this should be last for better caching)
 COPY . .
 
-# Default command
-CMD ["/opt/venv/bin/python", "unified_pruner.py", "--help"]
+# Expose Jupyter port
+EXPOSE 8888
+
+# Default command - start Jupyter server
+CMD ["/opt/venv/bin/jupyter", "notebook", "--config=/root/.jupyter/jupyter_notebook_config.py"]

@@ -14,5 +14,11 @@ accelerate==0.24.1
 # Essential utilities
 tqdm==4.66.1
 
+# Jupyter dependencies
+jupyter==1.0.0
+jupyterlab==4.0.9
+notebook==7.0.6
+ipywidgets==8.1.1
+
 # Note: PyTorch is installed separately in Dockerfile for CUDA support
 # Note: matplotlib, seaborn, datasets, evaluate are optional and can be installed later if needed

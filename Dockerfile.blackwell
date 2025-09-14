@@ -72,6 +72,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get clean \
     && apt-get autoremove -y
 
+# Create Jupyter configuration directory and configure Jupyter for remote access
+RUN mkdir -p /home/appuser/.jupyter && \
+    echo "c.NotebookApp.ip = '0.0.0.0'" > /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.port = 8888" >> /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.open_browser = False" >> /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.allow_root = False" >> /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.token = ''" >> /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.password = ''" >> /home/appuser/.jupyter/jupyter_notebook_config.py && \
+    echo "c.NotebookApp.disable_check_xsrf = True" >> /home/appuser/.jupyter/jupyter_notebook_config.py
+
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
 
@@ -87,12 +97,15 @@ WORKDIR /app
 COPY . .
 
 # Create a non-root user for security
-RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache /home/appuser
 USER appuser
+
+# Expose Jupyter port
+EXPOSE 8888
 
 # Health check to verify CUDA functionality
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD /opt/venv/bin/python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
 
-# Default command
-CMD ["/opt/venv/bin/python", "unified_pruner.py", "--help"]
+# Default command - start Jupyter server
+CMD ["/opt/venv/bin/jupyter", "notebook", "--config=/home/appuser/.jupyter/jupyter_notebook_config.py"]
