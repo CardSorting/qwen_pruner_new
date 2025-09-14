@@ -62,13 +62,155 @@ class ModelAnalyzer(LoggerMixin):
         self.log_info("Model analysis completed successfully")
         return analysis
     
+    def _analyze_text_encoder_from_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> Dict[str, Any]:
+        """Analyze text encoder from state dict for safetensors-based models."""
+        # Look for conditioner/text encoder components
+        text_encoder_keys = [k for k in state_dict.keys() if 'conditioner' in k or 'text_encoder' in k or 'text_model' in k]
+        
+        if not text_encoder_keys:
+            return self._get_basic_model_info_from_state_dict(state_dict, 'text_encoder')
+        
+        # Count parameters
+        num_parameters = sum(state_dict[k].numel() for k in text_encoder_keys)
+        
+        # Estimate layers from key patterns
+        layer_keys = [k for k in text_encoder_keys if 'layers' in k and 'encoder' in k]
+        unique_layers = set()
+        for key in layer_keys:
+            # Extract layer number from key like "encoder.layers.0"
+            parts = key.split('.')
+            for i, part in enumerate(parts):
+                if part == 'layers' and i + 1 < len(parts) and parts[i + 1].isdigit():
+                    unique_layers.add(int(parts[i + 1]))
+        num_layers = len(unique_layers) if unique_layers else 0
+        
+        # Estimate hidden size from embedding weights
+        hidden_size = 768  # Default
+        for key in text_encoder_keys:
+            if 'embedding.weight' in key and 'token' in key:
+                tensor = state_dict[key]
+                if len(tensor.shape) == 2:
+                    hidden_size = tensor.shape[1]
+                    break
+        
+        # Estimate attention heads (default to 12)
+        num_attention_heads = 12
+        
+        return {
+            'found': True,
+            'num_layers': num_layers,
+            'hidden_size': hidden_size,
+            'num_attention_heads': num_attention_heads,
+            'num_parameters': num_parameters,
+            'component_type': 'conditioner/text_encoder',
+            'analysis_method': 'state_dict'
+        }
+    
+    def _analyze_transformer_from_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> Dict[str, Any]:
+        """Analyze transformer from state dict for safetensors-based models."""
+        # Look for model/transformer components
+        transformer_keys = [k for k in state_dict.keys() if 'model.diffusion_model' in k or 'transformer' in k]
+        
+        if not transformer_keys:
+            return self._get_basic_model_info_from_state_dict(state_dict, 'transformer')
+        
+        # Count parameters
+        num_parameters = sum(state_dict[k].numel() for k in transformer_keys)
+        
+        # Estimate layers from key patterns - count unique transformer blocks
+        layer_keys = [k for k in transformer_keys if 'transformer_blocks' in k]
+        unique_layers = set()
+        for key in layer_keys:
+            # Extract layer number from key like "transformer_blocks_0"
+            parts = key.split('.')
+            for part in parts:
+                if 'transformer_blocks_' in part:
+                    try:
+                        layer_num = int(part.split('_')[-1])
+                        unique_layers.add(layer_num)
+                    except:
+                        pass
+        
+        # If no transformer blocks found, try counting input/output blocks
+        if not unique_layers:
+            input_blocks = [k for k in transformer_keys if 'input_blocks' in k]
+            output_blocks = [k for k in transformer_keys if 'output_blocks' in k]
+            if input_blocks or output_blocks:
+                # Count unique block numbers
+                for key in input_blocks + output_blocks:
+                    parts = key.split('.')
+                    for part in parts:
+                        if 'blocks_' in part:
+                            try:
+                                block_num = int(part.split('_')[-1])
+                                unique_layers.add(block_num)
+                            except:
+                                pass
+        
+        num_layers = len(unique_layers) if unique_layers else max(1, len(transformer_keys) // 100)  # Rough estimate
+        
+        # Estimate attention heads (default to 8 for SDXL)
+        num_attention_heads = 8
+        head_dim = 64  # Default
+        
+        return {
+            'found': True,
+            'num_layers': num_layers,
+            'num_attention_heads': num_attention_heads,
+            'head_dimension': head_dim,
+            'num_parameters': num_parameters,
+            'component_type': 'model/transformer',
+            'analysis_method': 'state_dict'
+        }
+    
+    def _analyze_vae_from_state_dict(self, state_dict: Dict[str, torch.Tensor]) -> Dict[str, Any]:
+        """Analyze VAE from state dict for safetensors-based models."""
+        # Look for VAE components
+        vae_keys = [k for k in state_dict.keys() if 'first_stage_model' in k or 'vae' in k]
+        
+        if not vae_keys:
+            return self._get_basic_model_info_from_state_dict(state_dict, 'vae')
+        
+        # Count parameters
+        num_parameters = sum(state_dict[k].numel() for k in vae_keys)
+        
+        # Estimate latent dimension (default to 4 for SDXL)
+        latent_dim = 4
+        
+        return {
+            'found': True,
+            'num_parameters': num_parameters,
+            'latent_dimension': latent_dim,
+            'component_type': 'first_stage_model/vae',
+            'analysis_method': 'state_dict'
+        }
+    
+    def _get_basic_model_info_from_state_dict(self, state_dict: Dict[str, torch.Tensor], component_type: str) -> Dict[str, Any]:
+        """Get basic model info from state dict when component not found."""
+        total_params = sum(tensor.numel() for tensor in state_dict.values())
+        estimated_params = total_params // 10  # Rough estimate
+        
+        return {
+            'found': False,
+            'num_layers': 0,
+            'num_parameters': estimated_params,
+            'component_type': component_type,
+            'analysis_method': 'state_dict_estimate',
+            'note': f'Component not found, estimated from total model size'
+        }
+    
     def _analyze_text_encoder(self, model: torch.nn.Module) -> Dict[str, Any]:
         """Analyze text encoder component."""
         self.log_debug("Analyzing text encoder...")
         self.log_debug(f"Model type: {type(model).__name__}")
         
-        # Find text encoder in model (Qwen2_5_VL uses language_model)
-        text_encoder = self._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
+        # Check if this is a safetensors-based model (DummyQwenImageModel)
+        if hasattr(model, '_state_dict_data'):
+            self.log_debug("Detected safetensors-based model, analyzing state dict directly")
+            return self._analyze_text_encoder_from_state_dict(model._state_dict_data)
+        
+        # Find text encoder in model (Qwen2_5_VL uses language_model, SDXL uses conditioner)
+        text_encoder = self._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model', 'conditioner'])
         self.log_debug(f"Text encoder found: {text_encoder is not None}")
         if text_encoder is not None:
             self.log_debug(f"Text encoder type: {type(text_encoder).__name__}")
@@ -108,8 +250,13 @@ class ModelAnalyzer(LoggerMixin):
         """Analyze transformer component."""
         self.log_debug("Analyzing transformer...")
         
-        # Find transformer in model (Qwen2_5_VL uses visual)
-        transformer = self._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
+        # Check if this is a safetensors-based model (DummyQwenImageModel)
+        if hasattr(model, '_state_dict_data'):
+            self.log_debug("Detected safetensors-based model, analyzing state dict directly")
+            return self._analyze_transformer_from_state_dict(model._state_dict_data)
+        
+        # Find transformer in model (Qwen2_5_VL uses visual, SDXL uses model)
+        transformer = self._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual', 'model'])
         self.log_debug(f"Transformer found: {transformer is not None}")
         if transformer is not None:
             self.log_debug(f"Transformer type: {type(transformer).__name__}")
@@ -148,8 +295,13 @@ class ModelAnalyzer(LoggerMixin):
         """Analyze VAE component."""
         self.log_debug("Analyzing VAE...")
         
-        # Find VAE in model
-        vae = self._find_component(model, ['vae', 'autoencoder'])
+        # Check if this is a safetensors-based model (DummyQwenImageModel)
+        if hasattr(model, '_state_dict_data'):
+            self.log_debug("Detected safetensors-based model, analyzing state dict directly")
+            return self._analyze_vae_from_state_dict(model._state_dict_data)
+        
+        # Find VAE in model (SDXL uses first_stage_model)
+        vae = self._find_component(model, ['vae', 'autoencoder', 'first_stage_model'])
         self.log_debug(f"VAE found: {vae is not None}")
         if vae is not None:
             self.log_debug(f"VAE type: {type(vae).__name__}")

@@ -800,7 +800,7 @@ class UnifiedPruner(LoggerMixin):
             text_encoder = self._component_cache[cache_key]
             self.log_debug("Using cached text encoder component")
         else:
-            text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model'])
+            text_encoder = self.analyzer._find_component(model, ['text_encoder', 'text_model', 'encoder', 'language_model', 'conditioner'])
             self._component_cache[cache_key] = text_encoder
         if text_encoder is None:
             self.log_info("Text encoder component not found in expected structure")
@@ -836,8 +836,8 @@ class UnifiedPruner(LoggerMixin):
         
         self.log_info(f"Removing transformer layers: {layers_to_remove}")
         
-        # Find transformer (Qwen2_5_VL uses visual)
-        transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual'])
+        # Find transformer (Qwen2_5_VL uses visual, SDXL uses model)
+        transformer = self.analyzer._find_component(model, ['transformer', 'unet', 'diffusion_model', 'visual', 'model'])
         if transformer is None:
             self.log_info("Transformer component not found in expected structure")
             self.log_info("Attempting graceful parameter-based pruning instead...")
@@ -1063,6 +1063,12 @@ class UnifiedPruner(LoggerMixin):
         """Prune a specific component of the model."""
         self.log_info(f"Pruning {component_name} with {sparsity*100:.1f}% sparsity using {method.value} method")
         
+        # Check if this is a safetensors-based model (DummyQwenImageModel)
+        if hasattr(model, '_state_dict_data'):
+            self.log_debug("Detected safetensors-based model, using state dict pruning")
+            self._prune_component_from_state_dict(model, component_name, sparsity, method)
+            return
+        
         # Disable gradients during pruning to prevent autograd issues
         model.eval()
         for param in model.parameters():
@@ -1091,6 +1097,63 @@ class UnifiedPruner(LoggerMixin):
         else:
             # Default to magnitude-based pruning
             self._magnitude_based_pruning(component, sparsity)
+    
+    def _prune_component_from_state_dict(self, model: torch.nn.Module, component_name: str, 
+                                        sparsity: float, method: PruningMethod):
+        """Prune a component directly from state dict for safetensors-based models."""
+        state_dict = model._state_dict_data
+        
+        # Map component names to state dict key patterns
+        key_patterns = {
+            'text_encoder': ['conditioner', 'text_encoder', 'text_model'],
+            'transformer': ['model.diffusion_model', 'transformer'],
+            'vae': ['first_stage_model', 'vae']
+        }
+        
+        patterns = key_patterns.get(component_name, [component_name])
+        
+        # Find all keys matching the component patterns
+        component_keys = []
+        for key in state_dict.keys():
+            for pattern in patterns:
+                if pattern in key:
+                    component_keys.append(key)
+                    break
+        
+        if not component_keys:
+            self.log_warning(f"No keys found for {component_name} component")
+            return
+        
+        self.log_debug(f"Found {len(component_keys)} parameters for {component_name}")
+        
+        # Apply magnitude-based pruning to the component parameters
+        pruned_count = 0
+        total_params = 0
+        
+        for key in component_keys:
+            tensor = state_dict[key]
+            total_params += tensor.numel()
+            
+            # Apply magnitude-based pruning
+            if tensor.numel() > 0:
+                try:
+                    # Calculate threshold
+                    flat_tensor = tensor.flatten()
+                    sorted_values, _ = torch.sort(torch.abs(flat_tensor))
+                    threshold_idx = int(sparsity * len(sorted_values))
+                    threshold = sorted_values[threshold_idx] if threshold_idx < len(sorted_values) else sorted_values[-1]
+                    
+                    # Create mask
+                    mask = torch.abs(tensor) > threshold
+                    pruned_count += (mask == False).sum().item()
+                    
+                    # Apply mask
+                    tensor.data *= mask.float()
+                    
+                except Exception as e:
+                    self.log_warning(f"Failed to prune parameter {key}: {e}")
+        
+        self.log_info(f"Pruned {component_name}: {pruned_count}/{total_params} parameters ({pruned_count/total_params*100:.1f}%)")
     
     def _magnitude_based_pruning(self, module: nn.Module, sparsity: float):
         """Apply magnitude-based pruning to a module."""
@@ -1443,7 +1506,9 @@ class UnifiedPruner(LoggerMixin):
                             del sample, indices
                         
                         # Clear sample immediately
-                        del sample, indices
+                        del sample
+                        if 'indices' in locals():
+                            del indices
                         
                         # Apply pruning directly on CPU (non-in-place operation)
                         flat_param = param.data.flatten()
@@ -2546,11 +2611,11 @@ class UnifiedPruner(LoggerMixin):
     def _find_vae(self, model: torch.nn.Module) -> Optional[nn.Module]:
         """Find VAE component in model."""
         for name, module in model.named_modules():
-            if any(name_part in name.lower() for name_part in ['vae', 'autoencoder']):
+            if any(name_part in name.lower() for name_part in ['vae', 'autoencoder', 'first_stage_model']):
                 return module
         
         # Try direct attribute access
-        for attr_name in ['vae', 'autoencoder']:
+        for attr_name in ['vae', 'autoencoder', 'first_stage_model']:
             if hasattr(model, attr_name):
                 return getattr(model, attr_name)
         
@@ -2570,9 +2635,9 @@ class UnifiedPruner(LoggerMixin):
         """Find component with proper name mapping for different model architectures."""
         # Map component names to actual model component names
         name_mapping = {
-            'text_encoder': ['text_encoder', 'text_model', 'encoder', 'language_model'],
-            'transformer': ['transformer', 'unet', 'diffusion_model', 'visual'],
-            'vae': ['vae', 'autoencoder']
+            'text_encoder': ['text_encoder', 'text_model', 'encoder', 'language_model', 'conditioner'],
+            'transformer': ['transformer', 'unet', 'diffusion_model', 'visual', 'model'],
+            'vae': ['vae', 'autoencoder', 'first_stage_model']
         }
         
         search_names = name_mapping.get(component_name, [component_name])
