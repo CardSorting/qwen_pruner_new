@@ -89,6 +89,7 @@ COPY priority_queue.py ./
 COPY worker_pool_config.py ./
 COPY worker_pool.py ./
 COPY queue_worker_manager_core.py ./
+COPY worker_convenience.py ./
 COPY queue_worker_manager.py ./
 COPY worker_system_startup.py ./
 COPY worker_pool_coordinator.py ./
