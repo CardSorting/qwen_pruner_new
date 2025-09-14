@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 # Optimized Dockerfile for NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+# Multi-stage build optimized for faster builds and smaller final image
 
 # ---- Build stage ----
 FROM --platform=linux/amd64 python:3.10-slim AS builder
@@ -8,29 +9,34 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=100 \
+    PIP_INDEX_URL=https://pypi.org/simple/ \
     TORCH_CUDA_ARCH_LIST="9.0" \
     FORCE_CUDA="1"
 
-# Install build dependencies
+# Install build dependencies and create virtual environment in one layer
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     git \
     wget \
-    && rm -rf /var/lib/apt/lists/*
+    ca-certificates \
+    && python -m venv /opt/venv \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean \
+    && apt-get autoremove -y
 
-# Create virtual environment
-RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy requirements first for better caching
 COPY requirements.txt ./
 
 # Install PyTorch with CUDA 12.1 support for RTX PRO 6000 Blackwell
-# Blackwell architecture requires compute capability 9.0 support
-RUN pip install --no-cache-dir torch==2.4.0 torchvision==0.19.0 torchaudio==2.4.0 \
+# Using latest stable PyTorch with better CUDA support
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir torch torchvision torchaudio \
     --index-url https://download.pytorch.org/whl/cu121
 
-# Install other dependencies
+# Install other dependencies in optimized order
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---- Runtime stage ----
@@ -45,28 +51,37 @@ ENV DEBIAN_FRONTEND=noninteractive \
     TORCH_CUDA_ARCH_LIST="9.0" \
     FORCE_CUDA="1"
 
-# Install minimal runtime dependencies
+# Install minimal runtime dependencies and create directories in one optimized layer
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     git \
-    && rm -rf /var/lib/apt/lists/*
+    ca-certificates \
+    && mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output /app/models \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean \
+    && apt-get autoremove -y
 
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
 
-# Fix python symlinks in virtual environment
-RUN rm /opt/venv/bin/python /opt/venv/bin/python3 /opt/venv/bin/python3.10 && \
-    ln -s /usr/bin/python3 /opt/venv/bin/python && \
-    ln -s /usr/bin/python3 /opt/venv/bin/python3 && \
-    ln -s /usr/bin/python3 /opt/venv/bin/python3.10
-
-# Create cache directories and application directories
-RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output /app/models
+# Fix python symlinks in virtual environment in one layer
+RUN rm -f /opt/venv/bin/python /opt/venv/bin/python3 /opt/venv/bin/python3.10 \
+    && ln -s /usr/bin/python3 /opt/venv/bin/python \
+    && ln -s /usr/bin/python3 /opt/venv/bin/python3 \
+    && ln -s /usr/bin/python3 /opt/venv/bin/python3.10
 
 WORKDIR /app
 
 # Copy application code (this should be last for better caching)
 COPY . .
+
+# Create a non-root user for security
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache
+USER appuser
+
+# Health check to verify CUDA functionality
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD /opt/venv/bin/python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
 
 # Default command
 CMD ["/opt/venv/bin/python", "unified_pruner.py", "--help"]

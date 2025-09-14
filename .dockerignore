@@ -30,11 +30,15 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Virtual environments
 venv/
 env/
 ENV/
+.venv/
 
 # IDE
 .vscode/
@@ -42,10 +46,14 @@ ENV/
 *.swp
 *.swo
 *~
+.project
+.pydevproject
 
 # OS
 .DS_Store
 Thumbs.db
+*.tmp
+*.temp
 
 # Output directories
 output/
@@ -54,24 +62,31 @@ cache/
 *.png
 *.jpg
 *.jpeg
+*.gif
+*.svg
 
 # Test files
 test_*.py
 *_test.py
 tests/
+pytest.ini
+setup.cfg
+tox.ini
 
-# Docker files (keep only optimized versions)
-# Dockerfile.dockerhub - Primary Docker Hub deployment
-# Dockerfile.blackwell - Alternative multi-stage build
-# Dockerfile - Legacy compatibility version
+# Docker files (exclude other Dockerfiles to reduce context)
+Dockerfile
+Dockerfile.blackwell
 
 # Shell scripts (except deployment)
 create_vast_instance.sh
 quick_create_instance.sh
+create_blackwell_template.sh
 
 # JSON configs
 vast_template.json
 
-# Temporary files
-*.tmp
+# Logs and temporary files
 *.log
+*.tmp
+*.temp
+logs/
