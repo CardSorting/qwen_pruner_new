@@ -85,10 +85,12 @@ class MemoryMonitor:
                 stats = self._get_memory_stats()
                 self._add_to_history(stats)
                 self._check_thresholds(stats)
-                time.sleep(self.threshold.cleanup_interval_seconds)
+                # OPTIMIZATION: Reduce blocking sleep time for better responsiveness
+                time.sleep(min(self.threshold.cleanup_interval_seconds, 0.1))  # Max 100ms sleep
             except Exception as e:
                 self.logger.log_error(f"Memory monitoring error: {e}")
-                time.sleep(1.0)
+                # OPTIMIZATION: Reduce blocking sleep time
+                time.sleep(0.1)  # 100ms instead of 1 second
     
     def _get_memory_stats(self) -> MemoryStats:
         """Get current memory statistics."""
@@ -220,7 +222,8 @@ class MemoryOptimizer(LoggerMixin):
                 # PyTorch cache cleanup
                 if torch.cuda.is_available():
                     torch.cuda.empty_cache()
-                    torch.cuda.synchronize()
+                    # OPTIMIZATION: Reduce CUDA synchronization calls for better performance
+                    # torch.cuda.synchronize()  # Commented out to reduce blocking
                 
                 # Check if cleanup was effective
                 stats = self.monitor._get_memory_stats()

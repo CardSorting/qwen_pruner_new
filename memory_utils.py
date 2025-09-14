@@ -119,7 +119,8 @@ class MemoryUtils(LoggerMixin):
         # PyTorch cache cleanup
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-            torch.cuda.synchronize()
+            # OPTIMIZATION: Reduce CUDA synchronization calls for better performance
+            # torch.cuda.synchronize()  # Commented out to reduce blocking
         
         self.log_info("Memory cleanup completed")
     
@@ -135,7 +136,8 @@ class MemoryUtils(LoggerMixin):
             memory_info['timestamp'] = time.time() - start_time
             memory_history.append(memory_info)
             
-            time.sleep(interval_seconds)
+            # OPTIMIZATION: Reduce blocking sleep time for better responsiveness
+            time.sleep(min(interval_seconds, 0.05))  # Max 50ms sleep
         
         self.log_info("Memory monitoring completed")
         return memory_history

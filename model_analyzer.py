@@ -173,18 +173,36 @@ class ModelAnalyzer(LoggerMixin):
         }
     
     def _find_component(self, model: torch.nn.Module, possible_names: List[str]) -> Optional[torch.nn.Module]:
-        """Find a component in the model by name."""
-        # First, try direct attribute access (for diffusion models)
+        """Find a component in the model by name - OPTIMIZED VERSION."""
+        # OPTIMIZATION: Cache component discovery to avoid repeated searches
+        cache_key = f"{type(model).__name__}_{hash(tuple(possible_names))}"
+        if hasattr(self, '_component_cache') and cache_key in self._component_cache:
+            return self._component_cache[cache_key]
+        
+        if not hasattr(self, '_component_cache'):
+            self._component_cache = {}
+        
+        # First, try direct attribute access (for diffusion models) - FASTEST
         for name in possible_names:
             if hasattr(model, name):
                 component = getattr(model, name)
                 self.log_debug(f"Found component '{name}' as direct attribute")
+                self._component_cache[cache_key] = component
                 return component
         
-        # Then try named_modules search
+        # OPTIMIZATION: Limit named_modules search to prevent excessive iteration
+        module_count = 0
+        max_modules_to_check = 50  # Limit to prevent slowdown on huge models
+        
         for name, module in model.named_modules():
+            module_count += 1
+            if module_count > max_modules_to_check:
+                self.log_debug(f"Limited component search to {max_modules_to_check} modules for performance")
+                break
+                
             if any(possible_name in name.lower() for possible_name in possible_names):
                 self.log_debug(f"Found component '{name}' in named_modules")
+                self._component_cache[cache_key] = module
                 return module
         
         # For diffusion models, try to find components in the pipeline

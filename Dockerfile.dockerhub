@@ -68,7 +68,7 @@ EXPOSE 8888
 
 # Health check to verify CUDA functionality
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
+    CMD ["python", "-c", "import torch; assert torch.cuda.is_available(), 'CUDA not available'"]
 
 # Default command - start Jupyter server
 CMD ["jupyter", "notebook", "--config=/home/appuser/.jupyter/jupyter_notebook_config.py"]
