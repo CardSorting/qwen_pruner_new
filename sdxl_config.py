@@ -146,6 +146,42 @@ def create_sdxl_presets() -> Dict[str, SDXLPruningConfig]:
         soft_pruning=False
     )
     
+    # 6GB VRAM preset - for 6GB VRAM systems with native 1024x1024 resolution
+    presets['sdxl_6gb_vram'] = SDXLPruningConfig(
+        strategy=SDXLPruningStrategy.BALANCED,
+        conditioner_sparsity=0.35,
+        diffusion_model_sparsity=0.40,
+        vae_sparsity=0.25,
+        target_memory_gb=5.5,
+        max_quality_loss=0.15,
+        enable_quantization=True,
+        enable_compilation=True,
+        enable_memory_optimization=True,
+        enable_inference_optimization=True,
+        adaptive_pruning=True,
+        soft_pruning=True,
+        model_dtype="float16",
+        use_mixed_precision=True
+    )
+    
+    # Aggressive 6GB VRAM preset - for 6GB VRAM with more aggressive optimization
+    presets['sdxl_6gb_aggressive'] = SDXLPruningConfig(
+        strategy=SDXLPruningStrategy.AGGRESSIVE,
+        conditioner_sparsity=0.45,
+        diffusion_model_sparsity=0.50,
+        vae_sparsity=0.30,
+        target_memory_gb=5.0,
+        max_quality_loss=0.20,
+        enable_quantization=True,
+        enable_compilation=True,
+        enable_memory_optimization=True,
+        enable_inference_optimization=True,
+        adaptive_pruning=True,
+        soft_pruning=False,
+        model_dtype="float16",
+        use_mixed_precision=True
+    )
+    
     # Ultra-quality preset - for maximum quality with minimal pruning
     presets['sdxl_ultra_quality'] = SDXLPruningConfig(
         strategy=SDXLPruningStrategy.CONSERVATIVE,
@@ -171,6 +207,8 @@ def get_sdxl_preset_descriptions() -> Dict[str, str]:
         'sdxl_quality': '💎 QUALITY: Optimized for maximum quality with quantization and compilation. 5% conditioner, 6% diffusion, 2% VAE. Best for quality-critical applications.',
         'sdxl_aggressive': '🚀 AGGRESSIVE: Maximum size reduction with acceptable quality loss. 25% conditioner, 30% diffusion, 15% VAE. Good for storage-constrained environments.',
         'sdxl_memory': '💾 MEMORY: Optimized for low-memory systems. 30% conditioner, 35% diffusion, 20% VAE. Significant size reduction with quality trade-offs.',
+        'sdxl_6gb_vram': '🔥 6GB VRAM: Optimized for 6GB VRAM systems with native 1024x1024 resolution. 35% conditioner, 40% diffusion, 25% VAE. Good quality with FP16.',
+        'sdxl_6gb_aggressive': '⚡ 6GB AGGRESSIVE: More aggressive optimization for 6GB VRAM. 45% conditioner, 50% diffusion, 30% VAE. Better compression with acceptable quality loss.',
         'sdxl_ultra_quality': '👑 ULTRA-QUALITY: Maximum quality with minimal pruning. 3% conditioner, 4% diffusion, 1% VAE. For applications where quality is paramount.'
     }
 

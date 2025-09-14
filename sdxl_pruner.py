@@ -299,15 +299,15 @@ class SDXLPruner(LoggerMixin):
         return total_pruned, total_original
     
     def _sdxl_optimized_pruning(self, tensor: torch.Tensor, sparsity: float, key: str) -> int:
-        """Apply SDXL-optimized pruning with accuracy preservation."""
+        """Apply SDXL-optimized pruning with 6GB VRAM focus."""
         original_tensor = tensor.clone()
         
         # Calculate adaptive threshold
         flat_tensor = tensor.flatten()
         
-        # Conservative pruning for small tensors
+        # For 6GB VRAM, moderate pruning on small tensors
         if tensor.numel() < 100:
-            sparsity = min(sparsity * 0.5, 0.1)
+            sparsity = min(sparsity * 0.6, 0.2)  # Less aggressive than 3GB VRAM
         
         # Use percentile-based threshold
         try:
@@ -315,26 +315,30 @@ class SDXLPruner(LoggerMixin):
             threshold_idx = int(sparsity * len(sorted_values))
             threshold = sorted_values[threshold_idx] if threshold_idx < len(sorted_values) else sorted_values[-1]
             
-            # SDXL-specific adjustments based on component type
+            # 6GB VRAM specific adjustments - balanced pruning
             if 'embedding' in key or 'position' in key:
-                threshold *= 1.5  # More conservative for embeddings
+                threshold *= 1.4  # Moderate conservative for embeddings
             elif 'norm' in key or 'layer_norm' in key:
-                threshold *= 2.0  # Very conservative for layer norms
+                threshold *= 1.8  # Conservative for layer norms
             elif 'attn' in key or 'attention' in key:
-                threshold *= 1.2  # Slightly conservative for attention
+                threshold *= 1.15  # Slightly conservative for attention
+            elif 'vae' in key.lower():
+                threshold *= 1.4  # VAE pruning for 6GB VRAM
             
         except Exception:
             # Fallback threshold
-            threshold = torch.abs(flat_tensor).mean() * 0.1
+            threshold = torch.abs(flat_tensor).mean() * 0.08  # Less aggressive fallback
         
         # Create mask and apply pruning
         mask = torch.abs(tensor) > threshold
         
-        # Use soft pruning for critical components
+        # For 6GB VRAM, use soft pruning more often to preserve quality
         if any(critical in key for critical in ['embedding', 'norm', 'final', 'output']):
-            tensor.data = tensor.data * mask.float() + tensor.data * (1 - mask.float()) * 0.1
+            # Use soft pruning for critical components
+            tensor.data = tensor.data * mask.float() + tensor.data * (1 - mask.float()) * 0.08  # Less aggressive than 3GB
         else:
-            tensor.data *= mask.float()
+            # Use soft pruning for most components to preserve quality
+            tensor.data = tensor.data * mask.float() + tensor.data * (1 - mask.float()) * 0.05
         
         # Count pruned parameters
         pruned_count = (mask == False).sum().item()
@@ -355,48 +359,79 @@ class SDXLPruner(LoggerMixin):
         return PrunedSDXLModelWrapper(state_dict)
     
     def _apply_optimizations(self, model: torch.nn.Module, config: SDXLPruningConfig) -> PruningResult:
-        """Apply additional optimizations to the pruned model."""
-        self.log_info("Applying additional optimizations...")
+        """Apply additional optimizations to the pruned model with 6GB VRAM focus."""
+        self.log_info("Applying advanced optimizations for 6GB VRAM...")
         
         try:
             optimized_model = model
+            optimization_metrics = {'optimizations_applied': []}
             
-            # Apply quantization if enabled
+            # Apply memory optimization first (critical for 6GB VRAM)
+            if config.enable_memory_optimization:
+                self.log_info("Applying memory optimization...")
+                try:
+                    optimized_model = self.memory_optimizer.optimize_memory_usage(optimized_model)
+                    optimized_model = self.memory_optimizer.enable_gradient_checkpointing(optimized_model)
+                    optimized_model = self.memory_optimizer.optimize_attention_memory(optimized_model)
+                    optimization_metrics['optimizations_applied'].append('memory_optimization')
+                    self.log_info("Memory optimization completed")
+                except AttributeError:
+                    self.log_warning("Memory optimizer not available, skipping...")
+            
+            # Apply precision conversion for 6GB VRAM (FP16 is sufficient)
+            if hasattr(config, 'model_dtype') and config.model_dtype == "float16":
+                self.log_info("Converting to FP16 for memory savings...")
+                try:
+                    optimized_model = self.memory_optimizer.reduce_memory_footprint(optimized_model, torch.float16)
+                    optimization_metrics['optimizations_applied'].append('fp16_conversion')
+                    self.log_info("FP16 conversion completed")
+                except Exception as e:
+                    self.log_warning(f"FP16 conversion failed: {e}")
+            
+            # Apply quantization for 6GB VRAM (dynamic quantization is sufficient)
             if config.enable_quantization:
                 self.log_info("Applying quantization...")
                 try:
-                    optimized_model = self.quantization_optimizer.apply_quantization(optimized_model, "dynamic")
+                    # Use dynamic quantization for 6GB VRAM (less aggressive than INT8)
+                    optimized_model = self.quantization_optimizer.apply_dynamic_quantization(optimized_model)
+                    optimization_metrics['optimizations_applied'].append('dynamic_quantization')
+                    self.log_info("Dynamic quantization applied")
                 except AttributeError:
                     self.log_warning("Quantization optimizer not available, skipping...")
+                except Exception as e:
+                    self.log_warning(f"Quantization failed: {e}")
+            
+            # Apply inference optimization
+            if config.enable_inference_optimization:
+                self.log_info("Applying inference optimization...")
+                try:
+                    optimized_model = self.inference_optimizer.optimize_attention_computation(optimized_model)
+                    optimized_model = self.inference_optimizer.enable_fast_math(optimized_model)
+                    optimization_metrics['optimizations_applied'].append('inference_optimization')
+                    self.log_info("Inference optimization completed")
+                except AttributeError:
+                    self.log_warning("Inference optimizer not available, skipping...")
             
             # Apply compilation if enabled
             if config.enable_compilation:
                 self.log_info("Applying model compilation...")
                 try:
                     optimized_model = self.model_compiler.compile_model(optimized_model, "trace")
+                    optimization_metrics['optimizations_applied'].append('model_compilation')
+                    self.log_info("Model compilation completed")
                 except AttributeError:
                     self.log_warning("Model compiler not available, skipping...")
             
-            # Apply memory optimization
-            if config.enable_memory_optimization:
-                self.log_info("Applying memory optimization...")
-                try:
-                    optimized_model = self.memory_optimizer.optimize_memory(optimized_model)
-                except AttributeError:
-                    self.log_warning("Memory optimizer not available, skipping...")
+            # Apply 6GB VRAM specific optimizations
+            optimized_model = self._apply_6gb_vram_optimizations(optimized_model, config)
+            optimization_metrics['optimizations_applied'].append('6gb_vram_optimizations')
             
-            # Apply inference optimization
-            if config.enable_inference_optimization:
-                self.log_info("Applying inference optimization...")
-                try:
-                    optimized_model = self.inference_optimizer.optimize_inference(optimized_model)
-                except AttributeError:
-                    self.log_warning("Inference optimizer not available, skipping...")
+            self.log_info(f"All optimizations completed: {optimization_metrics['optimizations_applied']}")
             
             return PruningResult(
                 success=True,
                 pruned_model=optimized_model,
-                metrics={'optimizations_applied': True}
+                metrics=optimization_metrics
             )
             
         except Exception as e:
@@ -407,13 +442,73 @@ class SDXLPruner(LoggerMixin):
                 error_message=error_msg
             )
     
+    def _apply_6gb_vram_optimizations(self, model: torch.nn.Module, config: SDXLPruningConfig) -> torch.nn.Module:
+        """Apply specific optimizations for 6GB VRAM constraint."""
+        self.log_info("Applying 6GB VRAM specific optimizations...")
+        
+        try:
+            # Enable memory optimizations for 6GB VRAM
+            if torch.cuda.is_available():
+                # Set CUDA memory fraction to prevent OOM (less aggressive than 3GB)
+                torch.cuda.set_per_process_memory_fraction(0.90)  # Use 90% of available VRAM
+                
+                # Enable memory efficient operations
+                torch.backends.cudnn.benchmark = True
+                torch.backends.cudnn.deterministic = False
+                
+                # Enable memory efficient attention
+                try:
+                    torch.backends.cuda.enable_flash_sdp(True)
+                    self.log_info("Flash attention enabled")
+                except Exception:
+                    try:
+                        torch.backends.cuda.enable_mem_efficient_sdp(True)
+                        self.log_info("Memory efficient attention enabled")
+                    except Exception:
+                        self.log_warning("No memory efficient attention available")
+            
+            # Apply CPU offloading for large components (less aggressive than 3GB)
+            if hasattr(model, 'cpu_offload'):
+                try:
+                    model.cpu_offload()
+                    self.log_info("CPU offloading enabled")
+                except Exception as e:
+                    self.log_debug(f"CPU offloading not available: {e}")
+            
+            # Optimize for inference mode
+            model.eval()
+            
+            # Disable gradient computation to save memory
+            for param in model.parameters():
+                param.requires_grad = False
+            
+            # Clear any cached computations
+            self._memory_cleanup()
+            
+            self.log_info("6GB VRAM optimizations completed")
+            return model
+            
+        except Exception as e:
+            self.log_error(f"6GB VRAM optimization failed: {e}")
+            return model
+    
     def _memory_cleanup(self):
-        """Perform memory cleanup to prevent OOM issues."""
+        """Perform aggressive memory cleanup to prevent OOM issues."""
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+            torch.cuda.synchronize()
+            # Force garbage collection of CUDA tensors
+            try:
+                torch.cuda.ipc_collect()
+            except Exception:
+                pass  # Not all CUDA versions support this
         
         import gc
-        gc.collect()
+        # Multiple garbage collection passes for thorough cleanup
+        for _ in range(3):
+            collected = gc.collect()
+            if collected == 0:
+                break
     
     def analyze_model(self, model_path: str) -> ModelAnalysis:
         """Analyze SDXL model structure and provide recommendations."""
