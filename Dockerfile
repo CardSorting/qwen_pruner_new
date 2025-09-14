@@ -70,6 +70,12 @@ RUN mkdir -p /root/.jupyter && \
 WORKDIR /app
 
 # Copy application code (this should be last for better caching)
+# Note: The SDXL pruner has been refactored into modular components:
+# - sdxl_pruner.py: Main orchestrator interface
+# - tenant_safety.py: Resource monitoring and circuit breaker
+# - lazy_model_loader.py: Incremental model processing
+# - memory_safety.py: Memory leak prevention system
+# - sdxl_pruning_engine.py: Core pruning logic
 COPY . .
 
 # Make startup script executable

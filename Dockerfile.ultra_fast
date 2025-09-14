@@ -70,7 +70,20 @@ WORKDIR /app
 # Copy only essential application files
 COPY sdxl_pruner.py ./
 COPY sdxl_config.py ./
-COPY *.py ./
+COPY tenant_safety.py ./
+COPY lazy_model_loader.py ./
+COPY memory_safety.py ./
+COPY sdxl_pruning_engine.py ./
+COPY pruning_types.py ./
+COPY logger.py ./
+COPY model_analyzer.py ./
+COPY quality_evaluator.py ./
+COPY memory_utils.py ./
+COPY model_utils.py ./
+COPY quantization_optimizer.py ./
+COPY model_compiler.py ./
+COPY memory_optimizer.py ./
+COPY inference_optimizer.py ./
 COPY startup_ultra_fast.sh ./
 
 # Make startup script executable
