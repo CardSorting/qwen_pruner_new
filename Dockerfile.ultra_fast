@@ -68,7 +68,8 @@ RUN ln -sf /usr/bin/python3 /opt/venv/bin/python \
 WORKDIR /app
 
 # Copy only essential application files
-COPY unified_pruner.py ./
+COPY sdxl_pruner.py ./
+COPY sdxl_config.py ./
 COPY *.py ./
 
 # Create non-root user
@@ -79,5 +80,5 @@ USER appuser
 HEALTHCHECK --interval=30s --timeout=5s --start-period=3s --retries=2 \
     CMD python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
 
-# Default command
-CMD ["python", "unified_pruner.py", "--help"]
+# Default command - show SDXL pruner help
+CMD ["python", "sdxl_pruner.py", "--list_presets"]

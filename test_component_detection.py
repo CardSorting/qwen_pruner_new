@@ -7,7 +7,7 @@ import sys
 import os
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-from unified_pruner import UnifiedPruner
+from sdxl_pruner import SDXLPruner
 from model_analyzer import ModelAnalyzer
 import torch
 import torch.nn as nn

@@ -12,9 +12,9 @@ from typing import Optional
 # Add the parent directory to Python path to access the qwen_pruning package
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# Import from the unified pruner
-from unified_pruner import UnifiedPruner, create_pruning_config_from_args, print_pruning_config, list_presets
-from config import create_pruning_presets, get_preset_descriptions, PruningConfig, PruningStrategy, PruningMethod
+# Import from the SDXL pruner
+from sdxl_pruner import SDXLPruner
+from sdxl_config import create_sdxl_presets, get_sdxl_preset_descriptions, SDXLPruningConfig, SDXLPruningStrategy
 from memory_utils import MemoryUtils
 
 
@@ -49,7 +49,7 @@ Examples:
                        help="Output path for pruned model")
     
     # Pruning strategy options
-    parser.add_argument("--preset", choices=list(create_pruning_presets().keys()),
+    parser.add_argument("--preset", choices=list(create_sdxl_presets().keys()),
                        help="Use a predefined pruning preset")
     parser.add_argument("--strategy", choices=["structured", "unstructured", "hybrid", "progressive"],
                        default="hybrid", help="Pruning strategy")
@@ -162,7 +162,19 @@ Examples:
     
     # Handle special commands
     if args.list_presets:
-        list_presets()
+        presets = create_sdxl_presets()
+        descriptions = get_sdxl_preset_descriptions()
+        print("\n🎯 SDXL-Optimized Pruning Presets:")
+        print("=" * 50)
+        for preset_name, config in presets.items():
+            print(f"\n📋 {preset_name.upper()}")
+            print(f"   {descriptions.get(preset_name, 'No description available')}")
+            print(f"   • Conditioner Sparsity: {config.conditioner_sparsity*100:.1f}%")
+            print(f"   • Diffusion Model Sparsity: {config.diffusion_model_sparsity*100:.1f}%")
+            print(f"   • VAE Sparsity: {config.vae_sparsity*100:.1f}%")
+            print(f"   • Target Memory: {config.target_memory_gb:.1f} GB")
+            print(f"   • Max Quality Loss: {config.max_quality_loss*100:.1f}%")
+        print(f"\n💡 Recommended for SDXL: sdxl_balanced (good balance) or sdxl_quality (maximum quality)")
         return
     
     # Validate model path
@@ -176,7 +188,7 @@ Examples:
     
     try:
         # Initialize unified pruner
-        pruner = UnifiedPruner(args.model_path)
+        pruner = SDXLPruner(args.model_path)
         
         if args.analyze_only:
             # Only analyze the model
@@ -186,17 +198,34 @@ Examples:
             return 0
         
         # Create pruning configuration
-        config = create_pruning_config_from_args(args)
+        # Get configuration from preset
+        presets = create_sdxl_presets()
+        if args.preset not in presets:
+            print(f"Error: Unknown preset '{args.preset}'")
+            print(f"Available presets: {', '.join(presets.keys())}")
+            return 1
         
-        # Print configuration
-        print_pruning_config(config)
+        config = presets[args.preset]
+        
+        print(f"Using preset: {args.preset}")
+        print(f"  • Conditioner Sparsity: {config.conditioner_sparsity*100:.1f}%")
+        print(f"  • Diffusion Model Sparsity: {config.diffusion_model_sparsity*100:.1f}%")
+        print(f"  • VAE Sparsity: {config.vae_sparsity*100:.1f}%")
+        print(f"  • Target Memory: {config.target_memory_gb:.1f} GB")
+        print(f"  • Max Quality Loss: {config.max_quality_loss*100:.1f}%")
         
         # Perform pruning
-        print("Starting unified model pruning...")
+        print("Starting SDXL model pruning...")
         result = pruner.prune_model(config, args.output_path)
         
         # Print results
-        pruner.print_pruning_results(result)
+        if result.success:
+            print("✅ SDXL pruning completed successfully!")
+            print(f"   Compression Ratio: {result.metrics.get('compression_ratio', 1.0):.2f}x")
+            print(f"   Sparsity Achieved: {result.metrics.get('sparsity_achieved', 0.0)*100:.1f}%")
+            print(f"   Pipeline Completed: {result.metrics.get('pipeline_completed', False)}")
+        else:
+            print(f"❌ SDXL pruning failed: {result.error_message}")
         
         if result.success:
             print(f"\n✅ Pruning completed successfully!")

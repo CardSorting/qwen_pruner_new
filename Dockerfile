@@ -75,5 +75,5 @@ COPY . .
 # Expose Jupyter port
 EXPOSE 8888
 
-# Default command - start Jupyter server
-CMD ["/opt/venv/bin/jupyter", "notebook", "--config=/root/.jupyter/jupyter_notebook_config.py"]
+# Default command - show SDXL pruner help
+CMD ["/opt/venv/bin/python", "sdxl_pruner.py", "--list_presets"]
