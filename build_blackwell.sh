@@ -6,7 +6,7 @@
 set -e
 
 echo "🚀 Building Docker image for NVIDIA RTX PRO 6000 Blackwell Workstation Edition..."
-echo "📋 Using CUDA 12.4 with PyTorch 2.5.0 for compute capability 9.0 support"
+echo "📋 Using CUDA 12.2 with PyTorch 2.5.0 for compute capability 9.0 support"
 
 # Build the Blackwell-optimized image
 docker build -f Dockerfile.blackwell -t qwen-pruner-blackwell:latest .

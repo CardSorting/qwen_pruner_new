@@ -25,16 +25,16 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Copy requirements first for better caching
 COPY requirements.txt ./
 
-# Install PyTorch with CUDA 12.4 support for RTX PRO 6000 Blackwell
+# Install PyTorch with CUDA 12.1 support for RTX PRO 6000 Blackwell
 # Blackwell architecture requires compute capability 9.0 support
-RUN pip install --no-cache-dir torch==2.5.0 torchvision==0.20.0 torchaudio==2.5.0 \
-    --index-url https://download.pytorch.org/whl/cu124
+RUN pip install --no-cache-dir torch==2.4.0 torchvision==0.19.0 torchaudio==2.4.0 \
+    --index-url https://download.pytorch.org/whl/cu121
 
 # Install other dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---- Runtime stage ----
-FROM --platform=linux/amd64 nvidia/cuda:12.4.1-cudnn8-runtime-ubuntu22.04
+FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \

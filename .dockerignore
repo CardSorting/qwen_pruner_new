@@ -1,9 +1,15 @@
-# Git and version control
+# Git
 .git
 .gitignore
 .gitattributes
 
-# Python cache and compiled files
+# Documentation
+*.md
+docs/
+*.txt
+!requirements.txt
+
+# Python
 __pycache__/
 *.py[cod]
 *$py.class
@@ -29,104 +35,42 @@ wheels/
 venv/
 env/
 ENV/
-.venv/
-.env/
 
-# IDE and editor files
+# IDE
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
+
+# OS
 .DS_Store
 Thumbs.db
 
-# Documentation and markdown files (not needed in container)
-*.md
-docs/
-documentation/
-
-# Test files and coverage reports
-tests/
-test_*.py
-*_test.py
-.pytest_cache/
-.coverage
-htmlcov/
-.tox/
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-.hypothesis/
-
-# Output and temporary directories
+# Output directories
 output/
-temp/
-tmp/
-*.tmp
-*.log
-*.pid
-
-# Model files (these should be downloaded at runtime)
-model/
 models/
-*.bin
-*.safetensors
-*.pt
-*.pth
-*.ckpt
-
-# Jupyter notebooks
-*.ipynb
-.ipynb_checkpoints/
-
-# Docker files (don't include in build context)
-Dockerfile*
-docker-compose*.yml
-.dockerignore
-
-# CI/CD files
-.github/
-.gitlab-ci.yml
-.travis.yml
-.circleci/
-
-# Environment files
-.env
-.env.local
-.env.*.local
-
-# OS generated files
-.DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
-Thumbs.db
-
-# Large data files
-*.csv
-*.json
-*.jsonl
-*.parquet
-*.h5
-*.hdf5
-
-# Images and media (unless specifically needed)
+cache/
 *.png
 *.jpg
 *.jpeg
-*.gif
-*.svg
-*.mp4
-*.avi
-*.mov
 
-# Archives
-*.zip
-*.tar
-*.tar.gz
-*.rar
-*.7z
+# Test files
+test_*.py
+*_test.py
+tests/
+
+# Docker files (except the ones we need)
+Dockerfile.simple
+Dockerfile.fast
+
+# Shell scripts (except deployment)
+create_vast_instance.sh
+quick_create_instance.sh
+
+# JSON configs
+vast_template.json
+
+# Temporary files
+*.tmp
+*.log

@@ -23,9 +23,9 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt ./
 
 # Install PyTorch with CUDA support first (largest dependency)
-# Using latest PyTorch 2.5.0 with CUDA 12.4 for RTX PRO 6000 Blackwell compatibility
-RUN pip install --no-cache-dir torch==2.5.0 torchvision==0.20.0 torchaudio==2.5.0 \
-    --index-url https://download.pytorch.org/whl/cu124
+# Using PyTorch 2.4.0 with CUDA 12.1 for RTX PRO 6000 Blackwell compatibility
+RUN pip install --no-cache-dir torch==2.4.0 torchvision==0.19.0 torchaudio==2.4.0 \
+    --index-url https://download.pytorch.org/whl/cu121
 
 # Install other dependencies
 RUN pip install --no-cache-dir -r requirements.txt

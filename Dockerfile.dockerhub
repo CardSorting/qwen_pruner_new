@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1
+# Optimized Dockerfile for Docker Hub deployment - NVIDIA RTX PRO 6000 Blackwell support
+# This version is optimized for smaller image size and faster builds on Docker Hub
+
+FROM python:3.10-slim
+
+# Set environment variables for optimization
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    HF_HOME=/cache/huggingface \
+    TORCH_HOME=/cache/torch \
+    TORCH_CUDA_ARCH_LIST="9.0" \
+    FORCE_CUDA="1" \
+    CUDA_VISIBLE_DEVICES=0
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    git \
+    wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
+
+# Create cache directories
+RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output
+
+WORKDIR /app
+
+# Copy requirements first for better Docker layer caching
+COPY requirements.txt ./
+
+# Install PyTorch with CUDA support for RTX PRO 6000 Blackwell
+# Using latest PyTorch with CUDA support
+RUN pip install --no-cache-dir torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+# Install other dependencies
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy application code
+COPY . .
+
+# Create a non-root user for security
+RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache
+USER appuser
+
+# Health check to verify CUDA functionality
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+    CMD python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
+
+# Default command
+CMD ["python", "unified_pruner.py", "--help"]
