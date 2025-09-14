@@ -18,4 +18,4 @@ datasets==2.14.6
 evaluate==0.4.1
 
 # Note: PyTorch is installed separately in Dockerfile for CUDA support
-# torch==2.1.0  # Installed via Dockerfile with CUDA support
+# torch==2.5.0  # Installed via Dockerfile with CUDA 12.4 support for RTX PRO 6000 Blackwell
