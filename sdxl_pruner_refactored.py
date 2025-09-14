@@ -42,6 +42,11 @@ class RefactoredSDXLPruner(LoggerMixin):
         # Use provided config or create optimized default
         self.config = optimization_config or OptimizationConfig()
         
+        # Disable worker system if using CPU (to avoid hanging)
+        if self.device.type == 'cpu':
+            self.config.enable_parallel_processing = False
+            self.log_info("🚫 Disabled parallel processing for CPU mode")
+        
         # Create component configurations
         component_configs = create_component_configs(self.config)
         
@@ -130,17 +135,26 @@ class RefactoredSDXLPruner(LoggerMixin):
                 
                 for component_type, sparsity in components:
                     if sparsity > 0:
-                        pruned_count, original_count = self._process_component_modular(
-                            state_dict, component_type, sparsity
-                        )
-                        total_pruned += pruned_count
-                        total_original += original_count
+                        try:
+                            self.log_info(f"🔍 Starting {component_type} processing...")
+                            pruned_count, original_count = self._process_component_modular(
+                                state_dict, component_type, sparsity
+                            )
+                            total_pruned += pruned_count
+                            total_original += original_count
+                            self.log_info(f"✅ {component_type} completed: {pruned_count:,}/{original_count:,}")
+                        except Exception as e:
+                            self.log_error(f"❌ Error processing {component_type}: {e}")
+                            import traceback
+                            self.log_error(f"Traceback: {traceback.format_exc()}")
+                            raise
                 
                 # Create optimized result
+                remaining_params = total_original - total_pruned
                 metrics = {
                     'total_parameters_original': total_original,
                     'total_parameters_pruned': total_pruned,
-                    'compression_ratio': total_original / (total_original - total_pruned) if total_pruned > 0 else 1.0,
+                    'compression_ratio': total_original / remaining_params if remaining_params > 0 else float('inf'),
                     'sparsity_achieved': total_pruned / total_original if total_original > 0 else 0.0,
                     'total_time': time.time() - start_time,
                     'optimization_level': 'modular_high_performance'
@@ -157,6 +171,25 @@ class RefactoredSDXLPruner(LoggerMixin):
                 self.log_info(f"✅ Refactored pruning completed: {total_pruned:,}/{total_original:,} parameters pruned")
                 self.performance_monitor.log_performance_summary()
                 
+                # Save the pruned model if output path is provided
+                if output_path:
+                    self.log_info(f"💾 Saving pruned model to: {output_path}")
+                    try:
+                        from model_utils import ModelSaver
+                        saver = ModelSaver()
+                        save_success = saver.save_model(
+                            model, 
+                            output_path, 
+                            config=config,
+                            original_model_path=self.model_path
+                        )
+                        if save_success:
+                            self.log_info(f"✅ Pruned model saved successfully to: {output_path}")
+                        else:
+                            self.log_warning(f"⚠️ Failed to save pruned model to: {output_path}")
+                    except Exception as e:
+                        self.log_error(f"❌ Error saving pruned model: {e}")
+                
                 return PruningResult(
                     success=True,
                     pruned_model=model,
@@ -167,7 +200,7 @@ class RefactoredSDXLPruner(LoggerMixin):
             self.log_error(f"Refactored pruning failed: {e}")
             return PruningResult(success=False, error_message=str(e))
         finally:
-            if self.worker_pool:
+            if hasattr(self, 'worker_pool') and self.worker_pool:
                 self.worker_pool.shutdown(wait=True)
     
     def _process_component_modular(self, state_dict: Dict[str, torch.Tensor], 
@@ -207,7 +240,7 @@ class RefactoredSDXLPruner(LoggerMixin):
             total_original += batch_original
         
         # Update batch scheduler statistics
-        processing_time = time.time() - time.time()  # Placeholder
+        processing_time = 1.0  # Use a small positive value to avoid division by zero
         self.batch_scheduler.update_batch_stats(len(batches), processing_time, len(component_keys))
         
         self.log_info(f"✅ {component_type}: {total_pruned:,}/{total_original:,} parameters pruned")
@@ -317,14 +350,10 @@ class RefactoredSDXLPruner(LoggerMixin):
     def _load_model_optimized(self) -> Optional[nn.Module]:
         """Load model with optimizations enabled."""
         try:
-            # Load model with optimizations
-            if hasattr(torch, 'load'):
-                model = torch.load(self.model_path, map_location=self.device)
-            else:
-                # Fallback to standard loading
-                from model_utils import ModelLoader
-                loader = ModelLoader()
-                model = loader.load_model(self.model_path)
+            # Use the proper ModelLoader for safetensors support
+            from model_utils import ModelLoader
+            loader = ModelLoader(force_cpu=(self.device.type == 'cpu'))
+            model = loader.load_model(self.model_path)
             
             return model
             
@@ -426,7 +455,7 @@ class RefactoredSDXLPruner(LoggerMixin):
                 self.coordinator.stop()
                 self.log_info("✅ Worker system coordinator stopped")
             
-            if self.worker_pool:
+            if hasattr(self, 'worker_pool') and self.worker_pool:
                 self.worker_pool.shutdown(wait=True)
                 self.log_info("✅ Legacy worker pool shutdown")
             
@@ -479,7 +508,7 @@ def main():
     
     # Validate arguments
     if not args.model_path and not args.analyze_only:
-        logger.log_error("Model path is required")
+        logger.error("Model path is required")
         return
     
     try:
@@ -507,15 +536,15 @@ def main():
             config = presets.get(args.preset)
             
             if config is None:
-                logger.log_error(f"Unknown preset: {args.preset}")
+                logger.error(f"Unknown preset: {args.preset}")
                 return
             
             # Prune model
-            logger.log_info(f"Starting refactored SDXL pruning with preset: {args.preset}")
+            logger.info(f"Starting refactored SDXL pruning with preset: {args.preset}")
             result = pruner.prune_model(config, output_path=args.output_path)
             
             if result.success:
-                logger.log_info("✅ Refactored SDXL pruning completed successfully!")
+                logger.info("✅ Refactored SDXL pruning completed successfully!")
                 print(f"Pruning Results:")
                 print(f"  Success: {result.success}")
                 print(f"  Parameters pruned: {result.metrics.get('total_parameters_pruned', 0):,}")
@@ -524,14 +553,14 @@ def main():
                 print(f"  Total time: {result.metrics.get('total_time', 0.0):.2f} seconds")
                 print(f"  Performance score: {result.metrics.get('performance_score', 0.0):.1f}/100")
             else:
-                logger.log_error(f"❌ Refactored SDXL pruning failed: {result.error_message}")
+                logger.error(f"❌ Refactored SDXL pruning failed: {result.error_message}")
                 return 1
                 
     except KeyboardInterrupt:
-        logger.log_info("🛑 Pruning interrupted by user")
+        logger.info("🛑 Pruning interrupted by user")
         return 1
     except Exception as e:
-        logger.log_error(f"❌ Unexpected error: {e}")
+        logger.error(f"❌ Unexpected error: {e}")
         return 1
     
     return 0

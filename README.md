@@ -34,7 +34,7 @@ Use the new modular system with aggressive chunking for maximum performance:
 
 ```bash
 # Ultra-aggressive processing (fastest)
-python sdxl_pruner_refactored.py --model_path /path/to/your/model.safetensors --config ultra_aggressive
+python sdxl_pruner_refactored.py --model_path ./model.safetensors --config ultra_aggressive
 
 # Optimized processing (balanced)
 python sdxl_pruner_refactored.py --model_path /path/to/your/model.safetensors --config optimized

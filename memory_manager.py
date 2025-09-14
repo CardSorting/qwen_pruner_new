@@ -57,7 +57,11 @@ class SmartMemoryManager(LoggerMixin):
             # Analyze memory usage patterns
             recent_memory = self.memory_history[-5:]
             avg_memory = sum(recent_memory) / len(recent_memory)
-            memory_stability = 1.0 - (max(recent_memory) - min(recent_memory)) / avg_memory
+            # Avoid division by zero
+            if avg_memory > 0:
+                memory_stability = 1.0 - (max(recent_memory) - min(recent_memory)) / avg_memory
+            else:
+                memory_stability = 0.5  # Default stability when avg_memory is 0
             
             # Increase batch size if memory usage is stable
             stability_factor = 0.5 + (memory_stability * 0.5)  # 0.5 to 1.0
