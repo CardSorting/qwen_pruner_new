@@ -8,8 +8,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     HF_HOME=/cache/huggingface \
-    TORCH_HOME=/cache/torch \
-    TRANSFORMERS_CACHE=/cache/transformers
+    TORCH_HOME=/cache/torch
 
 WORKDIR /app
 

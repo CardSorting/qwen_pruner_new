@@ -6,7 +6,6 @@
   "env": {
     "HF_HOME": "/cache/huggingface",
     "TORCH_HOME": "/cache/torch",
-    "TRANSFORMERS_CACHE": "/cache/transformers",
     "PYTHONUNBUFFERED": "1",
     "CUDA_VISIBLE_DEVICES": "0"
   },

@@ -65,7 +65,6 @@ docker push eggcellent1/qwen-pruner:gpu
 |-----|-------|
 | `HF_HOME` | `/cache/huggingface` |
 | `TORCH_HOME` | `/cache/torch` |
-| `TRANSFORMERS_CACHE` | `/cache/transformers` |
 | `PYTHONUNBUFFERED` | `1` |
 | `CUDA_VISIBLE_DEVICES` | `0` |
 
@@ -151,7 +150,7 @@ If you prefer using the CLI without templates:
 vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
 
 # Create instance (replace <OFFER_ID> with actual offer ID)
-vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:gpu --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e TRANSFORMERS_CACHE=/cache/transformers -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
+vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:gpu --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
 ```
 
 ## Step 5: Getting Your Docker Access Token

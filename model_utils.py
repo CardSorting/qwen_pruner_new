@@ -149,7 +149,7 @@ class ModelLoader(LoggerMixin):
         try:
             if os.path.isfile(model_path) and model_path.endswith('.pt'):
                 self.log_debug("Attempting torch.load for .pt file")
-                model = torch.load(model_path, map_location=self.device)
+                model = torch.load(model_path, map_location=self.device, weights_only=True)
                 self.log_info("Loaded model using torch.load")
                 return model
             else:
@@ -179,7 +179,7 @@ class ModelLoader(LoggerMixin):
                     # Try loading the first model file
                     model_file = os.path.join(model_path, model_files[0])
                     self.log_debug(f"Attempting to load: {model_file}")
-                    model = torch.load(model_file, map_location=self.device)
+                    model = torch.load(model_file, map_location=self.device, weights_only=True)
                     self.log_info(f"Loaded model from directory: {model_file}")
                     return model
                 else:
@@ -467,7 +467,7 @@ class ModelLoader(LoggerMixin):
                 if pytorch_files:
                     # Load the first PyTorch file
                     pytorch_file = os.path.join(root, pytorch_files[0])
-                    model = torch.load(pytorch_file, map_location='cpu')  # Force CPU loading
+                    model = torch.load(pytorch_file, map_location='cpu', weights_only=True)  # Force CPU loading
                     self.log_info(f"Loaded model using torch.load: {pytorch_file}")
                     return model
         except Exception as e:
