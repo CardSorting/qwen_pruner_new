@@ -1,26 +1,22 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build stage ----
-FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-devel-ubuntu22.04 AS builder
+FROM --platform=linux/amd64 python:3.10-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Install system dependencies and Python
+# Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    python3-pip \
-    python3-dev \
     build-essential \
     git \
     wget \
-    && rm -rf /var/lib/apt/lists/* \
-    && python3 -m pip install --upgrade pip
+    && rm -rf /var/lib/apt/lists/*
 
 # Create virtual environment
-RUN python3 -m venv /opt/venv
+RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Copy requirements first for better caching
@@ -45,6 +41,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # Install minimal runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
+    python3-venv \
     git \
     && rm -rf /var/lib/apt/lists/*
 
