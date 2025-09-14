@@ -1,7 +1,7 @@
 {
   "name": "Qwen Model Pruner",
   "description": "Optimized Docker environment for Qwen-Image model pruning with RTX PRO 6000 Blackwell GPU support, CUDA 12.1, and PyTorch optimization",
-  "image": "eggcellent1/qwen-pruner-blackwell:latest",
+  "image": "eggcellent1/qwen-pruner-jupyter:latest",
   "docker_options": "-e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -e TORCH_CUDA_ARCH_LIST=9.0 -e FORCE_CUDA=1 -p 8080:8080 -p 22:22 -h qwen-pruner-blackwell -v /cache:/cache",
   "env": {
     "HF_HOME": "/cache/huggingface",
