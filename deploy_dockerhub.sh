@@ -43,8 +43,8 @@ FULL_IMAGE_NAME="${DOCKER_USERNAME}/${IMAGE_NAME}:${VERSION}"
 echo -e "${BLUE}🏗️  Building image: ${FULL_IMAGE_NAME}${NC}"
 echo -e "${BLUE}📄 Using Dockerfile: ${DOCKERFILE}${NC}"
 
-# Build the image
-docker build -f "${DOCKERFILE}" -t "${FULL_IMAGE_NAME}" .
+# Build the image with AMD64 platform
+docker build --platform linux/amd64 -f "${DOCKERFILE}" -t "${FULL_IMAGE_NAME}" .
 
 if [ $? -eq 0 ]; then
     echo -e "${GREEN}✅ Build completed successfully!${NC}"
