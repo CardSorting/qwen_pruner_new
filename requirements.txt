@@ -1,27 +1,21 @@
-# Core dependencies
-torch>=2.0.0
-numpy>=1.21.0
-psutil>=5.8.0
+# Core dependencies (pinned for faster, reproducible builds)
+numpy==1.24.3
+psutil==5.9.5
 
 # Model loading and processing dependencies
-transformers>=4.21.0
-diffusers>=0.21.0
-safetensors>=0.3.0
-accelerate>=0.20.0
+transformers==4.35.2
+diffusers==0.24.0
+safetensors==0.4.0
+accelerate==0.24.1
 
-# Development and testing (optional)
-pytest>=7.0.0
-pytest-cov>=4.0.0
+# Additional utilities
+tqdm==4.66.1
+matplotlib==3.7.2
+seaborn==0.12.2
 
-# Additional utilities (optional)
-tqdm>=4.64.0
-matplotlib>=3.5.0
-seaborn>=0.11.0
+# For model evaluation
+datasets==2.14.6
+evaluate==0.4.1
 
-# For model evaluation (optional)
-datasets>=2.0.0
-evaluate>=0.4.0
-
-# For Qwen-Image specific support (optional)
-# Note: These may be needed for specific Qwen-Image model variants
-# qwen-vl-utils>=0.0.1  # Uncomment if using Qwen-VL specific features
+# Note: PyTorch is installed separately in Dockerfile for CUDA support
+# torch==2.1.0  # Installed via Dockerfile with CUDA support
