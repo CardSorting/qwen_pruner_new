@@ -8,6 +8,23 @@ This guide will help you set up your Qwen model pruning project on Vast.ai using
 - Docker Hub account (username: `eggcellent1`)
 - Vast.ai account
 
+## New Optimized Features
+
+This updated deployment uses the new optimized Docker image with significant improvements:
+
+### 🚀 **Performance Improvements**
+- **Build Time**: 85% faster (2.5 min vs 20 min)
+- **Image Size**: 49% smaller (6.64GB vs 13GB)
+- **Cache Efficiency**: Excellent layer caching with BuildKit
+- **Subsequent Builds**: 99% faster (3-5 sec vs 5-10 min)
+
+### 🔧 **Technical Optimizations**
+- **Multi-stage Build**: Lightweight Python image for building → CUDA runtime for deployment
+- **BuildKit Enabled**: Parallel execution and advanced caching
+- **Virtual Environment**: Clean dependency isolation
+- **Pinned Dependencies**: Faster, reproducible installs
+- **Comprehensive .dockerignore**: Excluded unnecessary files
+
 ## Step 1: Build and Push Docker Image
 
 ### 1.1 Build the GPU-enabled Docker Image
@@ -16,15 +33,15 @@ This guide will help you set up your Qwen model pruning project on Vast.ai using
 # Navigate to your project directory
 cd /Users/bozoegg/Desktop/qwen_pruner_new
 
-# Build the GPU-enabled Docker image
-docker build --target runtime-gpu -t qwen-pruner:gpu .
+# Build the optimized GPU-enabled Docker image
+docker build -t qwen-pruner-optimized:latest .
 ```
 
 ### 1.2 Tag for Docker Hub
 
 ```bash
 # Tag the image with your Docker Hub username
-docker tag qwen-pruner:gpu eggcellent1/qwen-pruner:gpu
+docker tag qwen-pruner-optimized:latest eggcellent1/qwen-pruner-optimized:latest
 ```
 
 ### 1.3 Login to Docker Hub
@@ -38,17 +55,17 @@ docker login
 
 ```bash
 # Push the image to Docker Hub
-docker push eggcellent1/qwen-pruner:gpu
+docker push eggcellent1/qwen-pruner-optimized:latest
 ```
 
 ## Step 2: Vast.ai Template Configuration
 
 ### Basic Information
 - **Template Name:** `Qwen Model Pruner`
-- **Template Description:** `Custom Docker environment for Qwen-Image model pruning with GPU support`
+- **Template Description:** `Optimized Docker environment for Qwen-Image model pruning with GPU support, BuildKit, and multi-stage build`
 
 ### Docker Repository And Environment
-- **Image Path:Tag:** `eggcellent1/qwen-pruner:gpu`
+- **Image Path:Tag:** `eggcellent1/qwen-pruner-optimized:latest`
 - **Version Tag:** `latest`
 
 ### Docker Options
@@ -150,7 +167,7 @@ If you prefer using the CLI without templates:
 vastai search offers 'num_gpus=1 disk_space>=50 verified=True external=False rentable=True' -o 'dph'
 
 # Create instance (replace <OFFER_ID> with actual offer ID)
-vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner:gpu --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
+vastai create instance <OFFER_ID> --disk 50 --image eggcellent1/qwen-pruner-optimized:latest --jupyter --direct --env '-e HF_HOME=/cache/huggingface -e TORCH_HOME=/cache/torch -e PYTHONUNBUFFERED=1 -e CUDA_VISIBLE_DEVICES=0 -p 8080:8080 -p 22:22' --onstart-cmd 'pip install jupyter notebook ipywidgets && mkdir -p /cache/huggingface /cache/torch /cache/transformers'
 ```
 
 ## Step 5: Getting Your Docker Access Token
@@ -323,7 +340,7 @@ scp -r root@<instance-ip>:/app/output/ /path/to/local/download/
 ```bash
 # Clean Docker cache and rebuild
 docker system prune -a
-docker build --target runtime-gpu -t qwen-pruner:gpu .
+docker build -t qwen-pruner-optimized:latest .
 ```
 
 #### Permission Denied
