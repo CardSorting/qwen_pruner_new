@@ -1362,3 +1362,152 @@ docker run --rm -it -v /absolute/path/to/your/model:/model qwen-pruner:cpu \
 - `--model_path` accepts a local path or a Hugging Face repo ID. Repo IDs are auto-downloaded into the mounted caches.
 - Hugging Face and Torch caches are mounted to `/cache/...` inside the container for reuse across runs.
 - For very large models, ensure the mounted host paths have sufficient disk space.
+
+## Vast.ai Cloud Deployment
+
+Deploy your optimized models to powerful cloud GPUs with Jupyter access for interactive development and training.
+
+### Prerequisites
+
+1. **Install Vast.ai CLI:**
+   ```bash
+   pip install vastai
+   ```
+
+2. **Setup CLI Access:**
+   The project includes automatic CLI setup. After installation, you can use the `vast` command directly:
+   ```bash
+   # The vast command is automatically configured
+   vast --help
+   ```
+
+3. **Login to Vast.ai:**
+   ```bash
+   vast set api-key <your-api-key>
+   ```
+
+### Quick Deployment
+
+Use the included deployment script for easy instance management:
+
+```bash
+# Show current instances
+./vast-deploy.sh status
+
+# Launch new RTX 4090 instance with Jupyter
+./vast-deploy.sh launch
+
+# Get SSH URL for your instance
+./vast-deploy.sh ssh <instance_id>
+
+# Search for available RTX 4090 instances
+./vast-deploy.sh search
+```
+
+### Manual Deployment
+
+#### Launch Instance with Jupyter
+
+```bash
+# Launch RTX 4090 instance with our optimized Docker image
+vast launch instance -g RTX_4090 -n 1 -i eggcellent1/qwen-pruner-jupyter:latest -d 50 --jupyter
+```
+
+#### Access Your Instance
+
+1. **SSH Access:**
+   ```bash
+   # Get SSH URL
+   vast ssh-url <instance_id>
+   
+   # Connect via SSH
+   ssh root@ssh9.vast.ai -p <port>
+   ```
+
+2. **Jupyter Access:**
+   - Jupyter server runs automatically on port 8888
+   - Access through Vast.ai web interface or port forwarding
+   - All your project files are available in `/app` directory
+
+### Available Commands
+
+The `vast-deploy.sh` script provides convenient commands:
+
+| Command | Description |
+|---------|-------------|
+| `./vast-deploy.sh status` | Show current instances |
+| `./vast-deploy.sh launch` | Launch new RTX 4090 instance |
+| `./vast-deploy.sh ssh <id>` | Get SSH URL for instance |
+| `./vast-deploy.sh stop <id>` | Stop instance |
+| `./vast-deploy.sh destroy <id>` | Destroy instance (irreversible) |
+| `./vast-deploy.sh search` | Search for RTX 4090 instances |
+| `./vast-deploy.sh help` | Show all available commands |
+
+### Docker Image Features
+
+The deployed image (`eggcellent1/qwen-pruner-jupyter:latest`) includes:
+
+- ✅ **Jupyter Notebook Server** (port 8888)
+- ✅ **PyTorch with CUDA 12.1 support**
+- ✅ **Transformers & Diffusers libraries**
+- ✅ **All ML dependencies pre-installed**
+- ✅ **Your project files in `/app` directory**
+- ✅ **BuildKit optimizations** for faster builds
+- ✅ **Remote access configured** (no authentication required)
+
+### Example Workflow
+
+1. **Launch Instance:**
+   ```bash
+   ./vast-deploy.sh launch
+   ```
+
+2. **Get Connection Info:**
+   ```bash
+   ./vast-deploy.sh ssh 25886611
+   ```
+
+3. **SSH into Instance:**
+   ```bash
+   ssh root@ssh9.vast.ai -p 16611
+   ```
+
+4. **Access Jupyter:**
+   - Open browser to the Jupyter URL provided by Vast.ai
+   - All your optimization code is ready to use
+
+5. **Run Optimizations:**
+   ```bash
+   # Inside the instance
+   cd /app
+   python unified_pruner.py --model_path "microsoft/resnet-50" --preset enterprise_high_performance
+   ```
+
+### Cost Optimization
+
+- **RTX 4090 instances** typically cost $0.25-0.40/hour
+- **Stop instances** when not in use: `./vast-deploy.sh stop <id>`
+- **Destroy instances** to avoid storage costs: `./vast-deploy.sh destroy <id>`
+- **Search for best deals**: `./vast-deploy.sh search`
+
+### Troubleshooting
+
+1. **CLI not found:**
+   ```bash
+   # Re-run the setup
+   source ~/.zshrc
+   ```
+
+2. **Instance not starting:**
+   ```bash
+   # Check instance status
+   vast show instances
+   
+   # View logs
+   vast logs <instance_id>
+   ```
+
+3. **Jupyter not accessible:**
+   - Ensure instance is running
+   - Check Vast.ai web interface for Jupyter URL
+   - Verify port 8888 is accessible
