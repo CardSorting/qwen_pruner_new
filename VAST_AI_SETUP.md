@@ -104,8 +104,8 @@ run_pruning.py --help
 # Install Jupyter for web interface
 pip install jupyter notebook ipywidgets
 
-# Create cache directories
-mkdir -p /cache/huggingface /cache/torch /cache/transformers
+# Create cache directories and application directories
+mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output /app/models
 
 # Start Jupyter notebook
 nohup jupyter notebook --ip=0.0.0.0 --port=8080 --no-browser --allow-root --NotebookApp.token='' --NotebookApp.password='' --NotebookApp.allow_origin='*' &

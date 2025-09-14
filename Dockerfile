@@ -53,8 +53,8 @@ RUN rm /opt/venv/bin/python /opt/venv/bin/python3 /opt/venv/bin/python3.10 && \
     ln -s /usr/bin/python3 /opt/venv/bin/python3 && \
     ln -s /usr/bin/python3 /opt/venv/bin/python3.10
 
-# Create cache directories
-RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers
+# Create cache directories and application directories
+RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers /app/model /app/output /app/models
 
 WORKDIR /app
 
