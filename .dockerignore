@@ -60,9 +60,10 @@ test_*.py
 *_test.py
 tests/
 
-# Docker files (except the ones we need)
-Dockerfile.simple
-Dockerfile.fast
+# Docker files (keep only optimized versions)
+# Dockerfile.dockerhub - Primary Docker Hub deployment
+# Dockerfile.blackwell - Alternative multi-stage build
+# Dockerfile - Legacy compatibility version
 
 # Shell scripts (except deployment)
 create_vast_instance.sh
