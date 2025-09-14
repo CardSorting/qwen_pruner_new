@@ -2,7 +2,7 @@
 # Streamlined SDXL Pruner with Integrated Worker System
 # Direct incorporation without complexity overhead
 
-FROM python:3.10-slim AS builder
+FROM --platform=linux/amd64 python:3.10-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -32,7 +32,7 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt
 
 # Runtime stage
-FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
