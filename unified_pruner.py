@@ -809,8 +809,12 @@ class UnifiedPruner(LoggerMixin):
             self._apply_direct_parameter_pruning(model, 'text_encoder', layers_to_remove)
             return
         
-        # Validate layer indices
-        total_layers = len(list(text_encoder.children()))
+        # FINAL OPTIMIZATION: Cache children list to prevent redundant operations
+        if not hasattr(text_encoder, '_cached_children'):
+            text_encoder._cached_children = list(text_encoder.children())
+            self.log_debug(f"Cached {len(text_encoder._cached_children)} children for text encoder")
+        
+        total_layers = len(text_encoder._cached_children)
         valid_layers = [idx for idx in layers_to_remove if 0 <= idx < total_layers]
         
         if not valid_layers:
@@ -1964,8 +1968,12 @@ class UnifiedPruner(LoggerMixin):
         # Clamp between micro_chunk_size and 10M
         dynamic_chunk_size = max(self.micro_chunk_size, min(dynamic_chunk_size, 10000000))
         
+        # FINAL OPTIMIZATION: Cache verbose flag to prevent redundant hasattr checks
+        if not hasattr(self, '_verbose_cached'):
+            self._verbose_cached = hasattr(self, '_verbose') and self._verbose
+        
         # Only log in verbose mode to reduce noise
-        if hasattr(self, '_verbose') and self._verbose:
+        if self._verbose_cached:
             self.log_debug(f"Dynamic chunk size: {dynamic_chunk_size:,} parameters (free memory: {free_memory/(1024**3):.2f}GB)")
         return dynamic_chunk_size
     
@@ -2493,9 +2501,18 @@ class UnifiedPruner(LoggerMixin):
             self.log_debug("No specific text component found, using main model for text processing")
             return model
         
+        # FINAL OPTIMIZATION: Cache module discovery to prevent redundant traversals
+        cache_key = f"text_encoder_modules_{id(model)}"
+        if not hasattr(self, '_module_cache'):
+            self._module_cache = {}
+        
+        if cache_key in self._module_cache:
+            return self._module_cache[cache_key]
+        
         # Traditional text encoder detection for other model types
         for name, module in model.named_modules():
             if any(name_part in name.lower() for name_part in ['text_encoder', 'text_model', 'encoder']):
+                self._module_cache[cache_key] = module
                 return module
         
         # Try direct attribute access
@@ -2598,8 +2615,12 @@ class UnifiedPruner(LoggerMixin):
         for param in model.parameters():
             param.requires_grad = False
         
-        # Get all parameters
-        all_params = list(model.parameters())
+        # FINAL OPTIMIZATION: Cache parameter list to prevent redundant iterations
+        if not hasattr(self, '_cached_all_params'):
+            self._cached_all_params = list(model.parameters())
+            self.log_debug(f"Cached {len(self._cached_all_params)} parameters for efficient processing")
+        
+        all_params = self._cached_all_params
         if not all_params:
             self.log_warning("No parameters found for fallback pruning")
             return
@@ -2884,8 +2905,12 @@ class UnifiedPruner(LoggerMixin):
                                 pruned_model: torch.nn.Module, 
                                 config: PruningConfig) -> PruningMetrics:
         """Compute metrics for the pruning operation."""
-        # Count parameters (including zeroed ones for original, non-zero for pruned)
-        original_params = sum(p.numel() for p in original_model.parameters())
+        # FINAL OPTIMIZATION: Cache parameter counting to prevent redundant calculations
+        if not hasattr(self, '_cached_original_params'):
+            self._cached_original_params = sum(p.numel() for p in original_model.parameters())
+            self.log_debug(f"Cached original parameter count: {self._cached_original_params:,}")
+        
+        original_params = self._cached_original_params
         pruned_params = sum((p != 0).sum().item() for p in pruned_model.parameters())
         parameter_reduction = (original_params - pruned_params) / original_params if original_params > 0 else 0.0
         
