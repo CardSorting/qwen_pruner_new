@@ -8,6 +8,8 @@
 !README.md
 !REFACTORING_SUMMARY.md
 !AGGRESSIVE_CHUNKING_SUMMARY.md
+!WORKER_SYSTEM_README.md
+!QUEUE_MANAGER_REFACTORING_SUMMARY.md
 docs/
 *.txt
 !requirements*.txt
@@ -70,6 +72,7 @@ cache/
 
 # Test files
 test_*.py
+!test_worker_system.py
 *_test.py
 tests/
 pytest.ini
@@ -79,6 +82,9 @@ tox.ini
 # Docker files (exclude other Dockerfiles to reduce context)
 Dockerfile
 Dockerfile.blackwell
+Dockerfile.refactored
+Dockerfile.ultra_fast
+Dockerfile.dockerhub
 
 # Shell scripts (except deployment)
 create_vast_instance.sh
