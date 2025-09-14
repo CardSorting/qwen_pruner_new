@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build stage ----
-FROM --platform=linux/amd64 python:3.10-slim AS builder
+FROM python:3.10-slim AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -23,14 +23,14 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt ./
 
 # Install PyTorch with CUDA support first (largest dependency)
-RUN pip install --no-cache-dir torch==2.1.0 torchvision==0.16.0 torchaudio==2.1.0 \
+RUN pip install --no-cache-dir torch==2.0.1 torchvision==0.15.2 torchaudio==2.0.2 \
     --index-url https://download.pytorch.org/whl/cu121
 
 # Install other dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
 # ---- Runtime stage ----
-FROM --platform=linux/amd64 nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
+FROM nvidia/cuda:12.1.1-cudnn8-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -41,12 +41,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # Install minimal runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
-    python3-venv \
     git \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
+
+# Fix python symlinks in virtual environment
+RUN rm /opt/venv/bin/python /opt/venv/bin/python3 /opt/venv/bin/python3.10 && \
+    ln -s /usr/bin/python3 /opt/venv/bin/python && \
+    ln -s /usr/bin/python3 /opt/venv/bin/python3 && \
+    ln -s /usr/bin/python3 /opt/venv/bin/python3.10
 
 # Create cache directories
 RUN mkdir -p /cache/huggingface /cache/torch /cache/transformers
@@ -57,4 +62,4 @@ WORKDIR /app
 COPY . .
 
 # Default command
-CMD ["python3", "unified_pruner.py", "--help"]
+CMD ["/opt/venv/bin/python", "unified_pruner.py", "--help"]
