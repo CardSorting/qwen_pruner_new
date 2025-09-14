@@ -144,21 +144,21 @@ class UnifiedPruner(LoggerMixin):
                 self.extreme_memory_mode = False
                 self.mega_ultra_conservative = False
                 # Set ultra-high-performance GPU memory fraction
-                self.gpu_memory_fraction = 0.98  # Use 98% of GPU memory
+                self.gpu_memory_fraction = 0.99  # Use 99% of GPU memory for 96GB VRAM systems
                 # Massive chunk sizes for ultra-enterprise systems
                 self.micro_chunk_size = 200000000  # 200M parameters per chunk
                 self.pinhole_chunk_size = 100000000  # 100M parameters per chunk
                 self.nano_chunk_size = 50000000  # 50M parameters per chunk
                 self.pico_chunk_size = 10000000  # 10M parameters per chunk
-                # Higher memory thresholds for ultra-enterprise systems
-                self.memory_threshold = 0.98  # Trigger cleanup at 98% usage
-                self.pinhole_memory_threshold = 0.95  # Trigger cleanup at 95% usage
-                self.nano_memory_threshold = 0.92  # Trigger cleanup at 92% usage
-                self.pico_memory_threshold = 0.90  # Trigger cleanup at 90% usage
-                # Higher memory fractions for ultra-enterprise systems
-                self.pinhole_memory_fraction = 0.98  # Use 98% of GPU memory
-                self.nano_memory_fraction = 0.95  # Use 95% of GPU memory
-                self.pico_memory_fraction = 0.92  # Use 92% of GPU memory
+                # Higher memory thresholds for ultra-enterprise systems with 96GB VRAM
+                self.memory_threshold = 0.99  # Trigger cleanup at 99% usage
+                self.pinhole_memory_threshold = 0.98  # Trigger cleanup at 98% usage
+                self.nano_memory_threshold = 0.96  # Trigger cleanup at 96% usage
+                self.pico_memory_threshold = 0.94  # Trigger cleanup at 94% usage
+                # Higher memory fractions for ultra-enterprise systems with 96GB VRAM
+                self.pinhole_memory_fraction = 0.99  # Use 99% of GPU memory
+                self.nano_memory_fraction = 0.98  # Use 98% of GPU memory
+                self.pico_memory_fraction = 0.96  # Use 96% of GPU memory
             elif total_gb >= 1000:  # 1000GB+ systems
                 self.log_info("ULTRA-HIGH-MEMORY system detected - enabling maximum performance optimization")
                 self.cpu_optimization_level = 5  # Ultra-high-performance level
@@ -245,7 +245,10 @@ class UnifiedPruner(LoggerMixin):
                 self.optimal_batch_size = 256  # ULTRA-LARGE optimal batch size
                 if torch.cuda.is_available():
                     gpu_memory_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
-                    if gpu_memory_gb >= 20:  # RTX 4090 class
+                    if gpu_memory_gb >= 80:  # 96GB VRAM class (like yours!)
+                        self.max_batch_size = 4096  # ULTRA-EXTREME batch size for 96GB VRAM systems
+                        self.optimal_batch_size = 2048
+                    elif gpu_memory_gb >= 20:  # RTX 4090 class
                         self.max_batch_size = 1024  # EXTREME batch size for ultra-enterprise systems
                         self.optimal_batch_size = 512
             elif total_gb >= 1000:  # 1000GB+ systems
@@ -1608,7 +1611,20 @@ class UnifiedPruner(LoggerMixin):
             return
             
         # For high-spec systems, use less aggressive cleanup
-        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.98:
+        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.99:
+            # Ultra-enterprise system with 96GB VRAM - minimal cleanup to preserve maximum performance
+            torch.cuda.empty_cache()
+            torch.cuda.ipc_collect()
+            import gc
+            gc.collect()
+            
+            # Set ultra-high-performance memory fraction for 96GB VRAM
+            if hasattr(torch.cuda, 'set_per_process_memory_fraction'):
+                try:
+                    torch.cuda.set_per_process_memory_fraction(self.gpu_memory_fraction)
+                except:
+                    pass
+        elif hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.98:
             # Ultra-enterprise system - minimal cleanup to preserve maximum performance
             torch.cuda.empty_cache()
             torch.cuda.ipc_collect()
@@ -1726,7 +1742,11 @@ class UnifiedPruner(LoggerMixin):
         self.operation_count += 1
         
         # For high-spec systems, reduce memory management frequency
-        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.98:
+        if hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.99:
+            # Ultra-enterprise system with 96GB VRAM - only check memory every 3000 operations
+            if self.operation_count % 3000 == 0:
+                self._check_memory_pressure()
+        elif hasattr(self, 'gpu_memory_fraction') and self.gpu_memory_fraction >= 0.98:
             # Ultra-enterprise system - only check memory every 2000 operations
             if self.operation_count % 2000 == 0:
                 self._check_memory_pressure()

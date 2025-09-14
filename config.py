@@ -298,7 +298,7 @@ def get_preset_descriptions() -> Dict[str, str]:
         'optimized': 'Balanced pruning with additional optimizations (quantization, compilation). Best performance.',
         'ultra_optimized': 'Maximum pruning with all optimizations enabled. Extreme performance gains.',
         'enterprise_high_performance': 'Optimized for high-spec systems (1000GB+ RAM, RTX 4090+). Maximum performance with minimal quality loss. Uses 95% GPU memory and large batch sizes.',
-        'ultra_enterprise': '🚀 ULTRA-ENTERPRISE: Optimized for EXTREME high-spec systems (386GB+ RAM, 64-core EPYC, RTX 4090). Maximum quality preservation with ultra-low 5% quality loss. Uses 98% GPU memory and massive batch sizes.'
+        'ultra_enterprise': '🚀 ULTRA-ENTERPRISE: Optimized for EXTREME high-spec systems (386GB+ RAM, 64-core EPYC, 96GB VRAM). Maximum quality preservation with ultra-low 5% quality loss. Uses 99% GPU memory (95GB) and massive batch sizes up to 4096.'
     }
 
 
