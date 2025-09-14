@@ -96,6 +96,9 @@ WORKDIR /app
 # Copy application code (this should be last for better caching)
 COPY . .
 
+# Make startup script executable
+RUN chmod +x startup_blackwell.sh
+
 # Create a non-root user for security
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache /home/appuser
 USER appuser
@@ -107,5 +110,5 @@ EXPOSE 8888
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
     CMD ["/opt/venv/bin/python", "-c", "import torch; assert torch.cuda.is_available(), 'CUDA not available'"]
 
-# Default command - show SDXL pruner help
-CMD ["/opt/venv/bin/python", "sdxl_pruner.py", "--list_presets"]
+# Default command - use startup script
+CMD ["./startup_blackwell.sh"]

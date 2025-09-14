@@ -71,14 +71,21 @@ WORKDIR /app
 COPY sdxl_pruner.py ./
 COPY sdxl_config.py ./
 COPY *.py ./
+COPY startup_ultra_fast.sh ./
+
+# Make startup script executable
+RUN chmod +x startup_ultra_fast.sh
 
 # Create non-root user
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app /cache
 USER appuser
 
+# Expose Jupyter port
+EXPOSE 8888
+
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=3s --retries=2 \
     CMD python -c "import torch; assert torch.cuda.is_available(), 'CUDA not available'"
 
-# Default command - show SDXL pruner help
-CMD ["python", "sdxl_pruner.py", "--list_presets"]
+# Default command - use startup script
+CMD ["./startup_ultra_fast.sh"]

@@ -72,8 +72,11 @@ WORKDIR /app
 # Copy application code (this should be last for better caching)
 COPY . .
 
+# Make startup script executable
+RUN chmod +x startup.sh
+
 # Expose Jupyter port
 EXPOSE 8888
 
-# Default command - show SDXL pruner help
-CMD ["/opt/venv/bin/python", "sdxl_pruner.py", "--list_presets"]
+# Default command - use startup script
+CMD ["./startup.sh"]
